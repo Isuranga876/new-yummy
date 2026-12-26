@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../providers/auth_provider.dart';
-import '../../services/password_recovery.dart';
 import '../../utils/app_colors.dart';
 import '../../utils/app_constants.dart';
 import '../../utils/app_spacing.dart';
@@ -184,12 +183,6 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                         const SizedBox(height: AppSpacing.lg),
 
-                        TextButton(
-                          onPressed: authProvider.isLoading ? null : () {
-                            PasswordRecovery.instance.value = RecoveryStep.request;
-                          },
-                          child: const Text('Forgot Password?'),
-                        ),
                         // Login Button
                         AppButton(
                           text: 'Login',

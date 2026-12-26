@@ -13,7 +13,6 @@ class SupabaseService {
   static Future<void> initialize() async {
     try {
       await Supabase.initialize(
-        authOptions: const FlutterAuthClientOptions(detectSessionInUri: false),
         url: AppConstants.supabaseUrl,
         // ignore: deprecated_member_use
         anonKey: AppConstants.supabaseAnonKey,
