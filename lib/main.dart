@@ -8,6 +8,8 @@ import 'providers/shop_provider.dart';
 import 'providers/stock_provider.dart';
 import 'screens/auth/auth_gate.dart';
 import 'services/supabase_service.dart';
+import 'services/password_recovery.dart';
+import 'screens/auth/recovery_screen.dart';
 import 'utils/app_constants.dart';
 import 'utils/app_theme.dart';
 
@@ -21,6 +23,7 @@ Future<void> main() async {
     debugPrint('Supabase initialization warning: $e');
   }
 
+  PasswordRecovery.instance.listenForLinks();
   runApp(const NewYummyApp());
 }
 
@@ -37,15 +40,9 @@ class NewYummyApp extends StatelessWidget {
         ChangeNotifierProvider<ProductProvider>(
           create: (_) => ProductProvider(),
         ),
-        ChangeNotifierProvider<StockProvider>(
-          create: (_) => StockProvider(),
-        ),
-        ChangeNotifierProvider<ShopProvider>(
-          create: (_) => ShopProvider(),
-        ),
-        ChangeNotifierProvider<SaleProvider>(
-          create: (_) => SaleProvider(),
-        ),
+        ChangeNotifierProvider<StockProvider>(create: (_) => StockProvider()),
+        ChangeNotifierProvider<ShopProvider>(create: (_) => ShopProvider()),
+        ChangeNotifierProvider<SaleProvider>(create: (_) => SaleProvider()),
         ChangeNotifierProvider<OutstandingProvider>(
           create: (_) => OutstandingProvider(),
         ),
@@ -54,7 +51,12 @@ class NewYummyApp extends StatelessWidget {
         title: AppConstants.appName,
         debugShowCheckedModeBanner: false,
         theme: AppTheme.lightTheme,
-        home: const AuthGate(),
+        home: ValueListenableBuilder<RecoveryStep>(
+          valueListenable: PasswordRecovery.instance,
+          builder: (_, step, child) => step == RecoveryStep.idle
+              ? const AuthGate()
+              : RecoveryScreen(PasswordRecovery.instance, key: ValueKey(step)),
+        ),
       ),
     );
   }
