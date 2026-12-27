@@ -1,3 +1,4 @@
+import '../../../utils/business_time.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../models/product_batch.dart';
@@ -268,7 +269,7 @@ class _BatchDetailsScreenState extends State<BatchDetailsScreen>
                     style: AppTextStyles.caption,
                   ),
                   Text(
-                    '${item.saleDate.day}/${item.saleDate.month}/${item.saleDate.year}',
+                    BusinessTime.date(item.saleDate),
                     style: AppTextStyles.caption,
                   ),
                 ],

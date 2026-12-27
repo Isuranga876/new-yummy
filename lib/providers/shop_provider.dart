@@ -11,11 +11,8 @@ class ShopProvider extends ChangeNotifier {
   bool _isLoading = false;
   String? _errorMessage;
 
-  // Filter States
-  String _searchQuery = '';
-  String? _selectedProvince;
-  String? _selectedDistrict;
-  String? _selectedTown;
+  int _loadVersion = 0;
+  bool _registering = false;
 
   ShopProvider({ShopService? shopService})
     : _shopService = shopService ?? ShopService();
@@ -23,43 +20,6 @@ class ShopProvider extends ChangeNotifier {
   List<ShopModel> get shops => _shops;
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
-  String get searchQuery => _searchQuery;
-  String? get selectedProvince => _selectedProvince;
-  String? get selectedDistrict => _selectedDistrict;
-  String? get selectedTown => _selectedTown;
-
-  /// Filtered shops list based on search and cascading location filters
-  List<ShopModel> get filteredShops {
-    return _shops.where((shop) {
-      if (_selectedProvince != null &&
-          _selectedProvince != 'All' &&
-          shop.province.toLowerCase() != _selectedProvince!.toLowerCase()) {
-        return false;
-      }
-      if (_selectedDistrict != null &&
-          _selectedDistrict != 'All' &&
-          shop.district.toLowerCase() != _selectedDistrict!.toLowerCase()) {
-        return false;
-      }
-      if (_selectedTown != null &&
-          _selectedTown != 'All' &&
-          shop.city.toLowerCase() != _selectedTown!.toLowerCase()) {
-        return false;
-      }
-      if (_searchQuery.isNotEmpty) {
-        final q = _searchQuery.toLowerCase();
-        final match =
-            shop.shopCode.toLowerCase().contains(q) ||
-            shop.name.toLowerCase().contains(q) ||
-            shop.ownerName.toLowerCase().contains(q) ||
-            shop.phone.toLowerCase().contains(q) ||
-            shop.city.toLowerCase().contains(q) ||
-            shop.district.toLowerCase().contains(q);
-        if (!match) return false;
-      }
-      return true;
-    }).toList();
-  }
 
   /// Shops with positive outstanding balances
   List<ShopModel> get shopsWithDues =>
@@ -71,49 +31,24 @@ class ShopProvider extends ChangeNotifier {
 
   /// Load shops from Supabase with safe due calculations
   Future<void> loadShops({bool activeOnly = true}) async {
+    final version = ++_loadVersion;
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
 
     try {
-      _shops = await _shopService.getShops(activeOnly: activeOnly);
+      final rows = await _shopService.getShops(activeOnly: activeOnly);
+      if (version == _loadVersion) {
+        _shops = {for (final shop in rows) shop.id: shop}.values.toList();
+      }
     } catch (e) {
-      _errorMessage = e.toString();
+      if (version == _loadVersion) _errorMessage = e.toString();
     } finally {
-      _isLoading = false;
-      notifyListeners();
+      if (version == _loadVersion) {
+        _isLoading = false;
+        notifyListeners();
+      }
     }
-  }
-
-  void setSearchQuery(String query) {
-    _searchQuery = query;
-    notifyListeners();
-  }
-
-  void setProvinceFilter(String? province) {
-    _selectedProvince = province;
-    _selectedDistrict = null;
-    _selectedTown = null;
-    notifyListeners();
-  }
-
-  void setDistrictFilter(String? district) {
-    _selectedDistrict = district;
-    _selectedTown = null;
-    notifyListeners();
-  }
-
-  void setTownFilter(String? town) {
-    _selectedTown = town;
-    notifyListeners();
-  }
-
-  void clearFilters() {
-    _searchQuery = '';
-    _selectedProvince = null;
-    _selectedDistrict = null;
-    _selectedTown = null;
-    notifyListeners();
   }
 
   /// Add a new shop and refresh the shared list
@@ -126,10 +61,8 @@ class ShopProvider extends ChangeNotifier {
     required String city,
     required String address,
   }) async {
-    _isLoading = true;
-    _errorMessage = null;
-    notifyListeners();
-
+    if (_registering) throw StateError('Registration already in progress.');
+    _registering = true;
     try {
       final newShop = await _shopService.createShop(
         name: name,
@@ -141,13 +74,11 @@ class ShopProvider extends ChangeNotifier {
         address: address,
       );
 
+      _shops = [newShop, ..._shops.where((s) => s.id != newShop.id)];
       await loadShops();
       return newShop;
-    } catch (e) {
-      _errorMessage = e.toString();
-      _isLoading = false;
-      notifyListeners();
-      rethrow;
+    } finally {
+      _registering = false;
     }
   }
 
@@ -182,5 +113,83 @@ class ShopProvider extends ChangeNotifier {
       _collecting.remove(shopId);
       notifyListeners();
     }
+  }
+}
+
+/// Each route owns its filters. Only shop data is shared.
+class ShopFilters extends ChangeNotifier {
+  // Filter States
+  String _searchQuery = '';
+  String? _selectedProvince;
+  String? _selectedDistrict;
+  String? _selectedTown;
+
+  String get searchQuery => _searchQuery;
+  String? get selectedProvince => _selectedProvince;
+  String? get selectedDistrict => _selectedDistrict;
+  String? get selectedTown => _selectedTown;
+
+  /// Filtered shops list based on search and cascading location filters
+  List<ShopModel> apply(List<ShopModel> shops) {
+    return shops.where((shop) {
+      if (_selectedProvince != null &&
+          _selectedProvince != 'All' &&
+          shop.province.toLowerCase() != _selectedProvince!.toLowerCase()) {
+        return false;
+      }
+      if (_selectedDistrict != null &&
+          _selectedDistrict != 'All' &&
+          shop.district.toLowerCase() != _selectedDistrict!.toLowerCase()) {
+        return false;
+      }
+      if (_selectedTown != null &&
+          _selectedTown != 'All' &&
+          shop.city.toLowerCase() != _selectedTown!.toLowerCase()) {
+        return false;
+      }
+      if (_searchQuery.isNotEmpty) {
+        final q = _searchQuery.trim().toLowerCase();
+        final match =
+            shop.displayShopCode.toLowerCase().contains(q) ||
+            shop.name.toLowerCase().contains(q) ||
+            shop.ownerName.toLowerCase().contains(q) ||
+            shop.phone.toLowerCase().contains(q) ||
+            shop.city.toLowerCase().contains(q) ||
+            shop.district.toLowerCase().contains(q);
+        if (!match) return false;
+      }
+      return true;
+    }).toList();
+  }
+
+  void setSearchQuery(String query) {
+    _searchQuery = query;
+    notifyListeners();
+  }
+
+  void setProvinceFilter(String? province) {
+    _selectedProvince = province;
+    _selectedDistrict = null;
+    _selectedTown = null;
+    notifyListeners();
+  }
+
+  void setDistrictFilter(String? district) {
+    _selectedDistrict = district;
+    _selectedTown = null;
+    notifyListeners();
+  }
+
+  void setTownFilter(String? town) {
+    _selectedTown = town;
+    notifyListeners();
+  }
+
+  void clearFilters() {
+    _searchQuery = '';
+    _selectedProvince = null;
+    _selectedDistrict = null;
+    _selectedTown = null;
+    notifyListeners();
   }
 }

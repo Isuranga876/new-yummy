@@ -1,3 +1,4 @@
+import '../utils/business_time.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/cart_item.dart';
 import '../models/sale.dart';
@@ -5,8 +6,13 @@ import 'supabase_service.dart';
 
 /// Service managing Sales Transactions, Invoicing, and Multi-Filter History.
 class SaleService {
+  String? get currentSalesmanId => _client?.auth.currentUser?.id;
+
+  final SupabaseClient? _override;
+  SaleService({SupabaseClient? client}) : _override = client;
   SupabaseClient? get _client =>
-      SupabaseService.isInitialized ? SupabaseService.client : null;
+      _override ??
+      (SupabaseService.isInitialized ? SupabaseService.client : null);
 
   static double invoiceTotal(List<CartItem> items) =>
       items.fold<int>(
@@ -112,14 +118,15 @@ class SaleService {
     String? shopId,
     String? paymentStatus,
     DateTime? startDate,
-    DateTime? endDate,
+    DateTime? endExclusive,
   }) async {
     final client = _client;
     if (client == null) throw 'Supabase client is not initialized.';
 
     try {
+      // Both sale_id and (sale_id, shop_id) reference sales. Keep the JSON key stable.
       var query = client.from('sales').select('''
-        *,
+        *, shop_payments:shop_payments!phase1_payment_shop(amount,payment_type),
         shops(*),
         profiles:salesman_id(full_name, phone),
         sale_items(*, products(name, pack_size, product_code), product_batches(batch_number))
@@ -140,30 +147,43 @@ class SaleService {
       }
 
       if (startDate != null) {
-        query = query.gte('created_at', startDate.toIso8601String());
+        query = query.gte('created_at', startDate.toUtc().toIso8601String());
       }
 
-      if (endDate != null) {
-        query = query.lte('created_at', endDate.toIso8601String());
+      if (endExclusive != null) {
+        query = query.lt('created_at', endExclusive.toUtc().toIso8601String());
       }
 
-      final data = await query.order('created_at', ascending: false);
-      return (data as List).map((json) => SaleModel.fromJson(json)).toList();
-    } catch (e) {
-      throw 'Failed to fetch sales: ${e.toString()}';
+      final sales = <SaleModel>[];
+      while (true) {
+        final page = await query
+            .order('created_at', ascending: false)
+            .order('id')
+            .range(sales.length, sales.length + 499);
+        if (page.isEmpty) break;
+        sales.addAll(page.map(SaleModel.fromJson));
+      }
+      return sales;
+    } on Exception {
+      throw 'Sales could not be loaded. Please refresh and try again.';
     }
   }
 
-  /// Fetch today's sales for a specific salesman.
-  Future<List<SaleModel>> getTodaySales({required String salesmanId}) async {
-    final now = DateTime.now();
-    final startOfDay = DateTime(now.year, now.month, now.day, 0, 0, 0);
-    final endOfDay = DateTime(now.year, now.month, now.day, 23, 59, 59, 999);
+  Future<List<SaleModel>> getTodaySales({required String salesmanId}) {
+    if (salesmanId.trim().isEmpty) throw ArgumentError('Missing salesman ID');
+    return getBusinessDaySales(DateTime.now(), salesmanId: salesmanId);
+  }
 
+  // Admin ledger uses the same half-open window without a salesman filter.
+  Future<List<SaleModel>> getBusinessDaySales(
+    DateTime instant, {
+    String? salesmanId,
+  }) {
+    final day = BusinessTime.dayUtc(instant);
     return getSales(
       salesmanId: salesmanId,
-      startDate: startOfDay,
-      endDate: endOfDay,
+      startDate: day.start,
+      endExclusive: day.end,
     );
   }
 }

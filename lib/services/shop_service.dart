@@ -48,10 +48,22 @@ class ShopService {
         query = query.eq('city', town.trim());
       }
 
-      final data = await query.order('created_at', ascending: false);
-      var rawShops = (data as List)
-          .map((json) => ShopModel.fromJson(json))
-          .toList();
+      // Continue even when PostgREST caps a page below our requested size.
+      final rawShops = <ShopModel>[];
+      while (true) {
+        final page = await (rawShops.isEmpty
+                ? query
+                : query.gt('id', rawShops.last.id))
+            .order('id')
+            .limit(500);
+        if (page.isEmpty) break;
+        rawShops.addAll(page.map(ShopModel.fromJson));
+      }
+      rawShops.sort((a, b) {
+        final date = (b.createdAt?.microsecondsSinceEpoch ?? 0)
+            .compareTo(a.createdAt?.microsecondsSinceEpoch ?? 0);
+        return date != 0 ? date : a.id.compareTo(b.id);
+      });
 
       // Fetch outstanding due balances for the returned shops
       final duesMap = await _getDuesMapForShops(
@@ -66,7 +78,7 @@ class ShopService {
       if (search != null && search.trim().isNotEmpty) {
         final queryStr = search.trim().toLowerCase();
         shops = shops.where((s) {
-          final code = s.shopCode.toLowerCase();
+          final code = s.displayShopCode.toLowerCase();
           final name = s.name.toLowerCase();
           final owner = s.ownerName.toLowerCase();
           final phone = s.phone.toLowerCase();

@@ -1,3 +1,4 @@
+import '../../utils/business_time.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../providers/auth_provider.dart';
@@ -47,7 +48,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   }
 
   String _getGreeting() {
-    final hour = DateTime.now().hour;
+    final hour = BusinessTime.now().hour;
     if (hour < 12) {
       return 'Good Morning';
     } else if (hour < 17) {
@@ -58,7 +59,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   }
 
   String _getGreetingEmoji() {
-    final hour = DateTime.now().hour;
+    final hour = BusinessTime.now().hour;
     if (hour < 12) {
       return '☀️';
     } else if (hour < 17) {

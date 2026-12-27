@@ -1,3 +1,4 @@
+import '../../../utils/business_time.dart';
 import 'package:flutter/material.dart';
 import '../../../models/sale.dart';
 import '../../../services/sale_service.dart';
@@ -103,7 +104,7 @@ class _BillScreenState extends State<BillScreen> {
     final sale = _sale!;
     final shortId = sale.id.length > 8 ? sale.id.substring(0, 8).toUpperCase() : sale.id;
     final dateStr = sale.createdAt != null
-        ? '${sale.createdAt!.day}/${sale.createdAt!.month}/${sale.createdAt!.year}  ${sale.createdAt!.hour.toString().padLeft(2, '0')}:${sale.createdAt!.minute.toString().padLeft(2, '0')}'
+        ? BusinessTime.stamp(sale.createdAt!)
         : 'N/A';
 
     return SingleChildScrollView(
@@ -174,8 +175,9 @@ class _BillScreenState extends State<BillScreen> {
                 const Divider(height: AppSpacing.xl),
 
                 // Invoice Meta: Reference, Date, Salesman
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  runSpacing: 8,
                   children: [
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -192,7 +194,7 @@ class _BillScreenState extends State<BillScreen> {
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        const Text('DATE & TIME', style: AppTextStyles.caption),
+                        const Text('SRI LANKA TIME', style: AppTextStyles.caption),
                         Text(
                           dateStr,
                           style: AppTextStyles.bodyBold,

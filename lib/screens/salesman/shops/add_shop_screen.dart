@@ -41,7 +41,7 @@ class _AddShopScreenState extends State<AddShopScreen> {
   }
 
   Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (_isLoading || !_formKey.currentState!.validate()) return;
 
     setState(() => _isLoading = true);
 
@@ -74,10 +74,7 @@ class _AddShopScreenState extends State<AddShopScreen> {
           backgroundColor: AppColors.error,
         ),
       );
-    } finally {
-      if (mounted) {
-        setState(() => _isLoading = false);
-      }
+      setState(() => _isLoading = false);
     }
   }
 
@@ -308,7 +305,7 @@ class _AddShopScreenState extends State<AddShopScreen> {
 
                 // Submit Button
                 AppButton(
-                  text: 'Save Shop to Central Database',
+                  text: 'Save Shop',
                   icon: Icons.check_circle_rounded,
                   isLoading: _isLoading,
                   onPressed: _submit,

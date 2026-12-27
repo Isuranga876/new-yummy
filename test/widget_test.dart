@@ -494,9 +494,9 @@ void main() {
     );
   });
 
-  group('ShopProvider Cascading Filter Tests', () {
-    test('ShopProvider filter management and reset', () {
-      final provider = ShopProvider();
+  group('ShopFilters Cascading Filter Tests', () {
+    test('ShopFilters filter management and reset', () {
+      final provider = ShopFilters();
 
       expect(provider.selectedProvince, isNull);
       expect(provider.selectedDistrict, isNull);

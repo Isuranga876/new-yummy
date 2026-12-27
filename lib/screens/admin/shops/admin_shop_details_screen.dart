@@ -1,3 +1,4 @@
+import '../../../utils/business_time.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../../models/sale.dart';
@@ -341,7 +342,7 @@ class _AdminShopDetailsScreenState extends State<AdminShopDetailsScreen>
         final sale = _shopSales[index];
         final shortInvoiceId = sale.id.length > 8 ? sale.id.substring(0, 8).toUpperCase() : sale.id;
         final dateStr = sale.createdAt != null
-            ? '${sale.createdAt!.day}/${sale.createdAt!.month}/${sale.createdAt!.year}  ${sale.createdAt!.hour.toString().padLeft(2, '0')}:${sale.createdAt!.minute.toString().padLeft(2, '0')}'
+            ? BusinessTime.stamp(sale.createdAt!)
             : 'Recent';
 
         return AppCard(
@@ -425,7 +426,7 @@ class _AdminShopDetailsScreenState extends State<AdminShopDetailsScreen>
       itemBuilder: (context, index) {
         final payment = _shopPayments[index];
         final dateStr = payment.createdAt != null
-            ? '${payment.createdAt!.day}/${payment.createdAt!.month}/${payment.createdAt!.year}  ${payment.createdAt!.hour.toString().padLeft(2, '0')}:${payment.createdAt!.minute.toString().padLeft(2, '0')}'
+            ? BusinessTime.stamp(payment.createdAt!)
             : 'Recent';
 
         return AppCard(

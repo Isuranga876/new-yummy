@@ -1,3 +1,4 @@
+import '../../../utils/business_time.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -596,7 +597,7 @@ class _ShopDetailsScreenState extends State<ShopDetailsScreen>
             ? sale.id.substring(0, 8).toUpperCase()
             : sale.id;
         final dateStr = sale.createdAt != null
-            ? '${sale.createdAt!.day}/${sale.createdAt!.month}/${sale.createdAt!.year} at ${sale.createdAt!.hour.toString().padLeft(2, '0')}:${sale.createdAt!.minute.toString().padLeft(2, '0')}'
+            ? BusinessTime.stamp(sale.createdAt!)
             : 'Recent';
 
         return AppCard(
@@ -695,7 +696,7 @@ class _ShopDetailsScreenState extends State<ShopDetailsScreen>
       itemBuilder: (context, index) {
         final payment = _shopPayments[index];
         final dateStr = payment.createdAt != null
-            ? '${payment.createdAt!.day}/${payment.createdAt!.month}/${payment.createdAt!.year}  ${payment.createdAt!.hour.toString().padLeft(2, '0')}:${payment.createdAt!.minute.toString().padLeft(2, '0')}'
+            ? BusinessTime.stamp(payment.createdAt!)
             : 'Recent';
 
         return AppCard(

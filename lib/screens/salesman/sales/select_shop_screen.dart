@@ -23,11 +23,16 @@ class SelectShopScreen extends StatefulWidget {
 }
 
 class _SelectShopScreenState extends State<SelectShopScreen> {
+  final _filters = ShopFilters();
+
+  void _filtersChanged() => setState(() {});
+
   final TextEditingController _searchController = TextEditingController();
 
   @override
   void initState() {
     super.initState();
+    _filters.addListener(_filtersChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       context.read<ShopProvider>().loadShops();
     });
@@ -35,6 +40,7 @@ class _SelectShopScreenState extends State<SelectShopScreen> {
 
   @override
   void dispose() {
+    _filters.dispose();
     _searchController.dispose();
     super.dispose();
   }
@@ -65,7 +71,7 @@ class _SelectShopScreenState extends State<SelectShopScreen> {
                 children: [
                   TextField(
                     controller: _searchController,
-                    onChanged: (val) => shopProvider.setSearchQuery(val),
+                    onChanged: (val) => _filters.setSearchQuery(val),
                     decoration: InputDecoration(
                       hintText: 'Search Shop ID (SHOP-000001), name, city...',
                       prefixIcon: const Icon(Icons.search_rounded),
@@ -74,7 +80,7 @@ class _SelectShopScreenState extends State<SelectShopScreen> {
                               icon: const Icon(Icons.clear_rounded),
                               onPressed: () {
                                 _searchController.clear();
-                                shopProvider.setSearchQuery('');
+                                _filters.setSearchQuery('');
                               },
                             )
                           : null,
@@ -85,11 +91,11 @@ class _SelectShopScreenState extends State<SelectShopScreen> {
                     scrollDirection: Axis.horizontal,
                     child: Row(
                       children: [
-                        _buildFilterChip('All Provinces', null, shopProvider),
+                        _buildFilterChip('All Provinces', null, _filters),
                         ...SriLankaLocations.provinces.map((p) {
                           return Padding(
                             padding: const EdgeInsets.only(left: AppSpacing.sm),
-                            child: _buildFilterChip(p, p, shopProvider),
+                            child: _buildFilterChip(p, p, _filters),
                           );
                         }),
                       ],
@@ -110,7 +116,7 @@ class _SelectShopScreenState extends State<SelectShopScreen> {
     );
   }
 
-  Widget _buildFilterChip(String label, String? value, ShopProvider provider) {
+  Widget _buildFilterChip(String label, String? value, ShopFilters provider) {
     final isSelected = provider.selectedProvince == value;
     return ChoiceChip(
       label: Text(label),
@@ -145,7 +151,7 @@ class _SelectShopScreenState extends State<SelectShopScreen> {
       );
     }
 
-    final shops = provider.filteredShops;
+    final shops = _filters.apply(provider.shops);
 
     if (shops.isEmpty) {
       return AppEmptyState(
@@ -161,6 +167,7 @@ class _SelectShopScreenState extends State<SelectShopScreen> {
       onRefresh: () => provider.loadShops(),
       color: AppColors.primary,
       child: ListView.separated(
+        physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(AppSpacing.md),
         itemCount: shops.length,
         separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.sm),
@@ -174,6 +181,7 @@ class _SelectShopScreenState extends State<SelectShopScreen> {
 
   Widget _buildSelectableShopCard(ShopModel shop) {
     return AppCard(
+      key: ValueKey(shop.id),
       onTap: () {
         context.read<SaleProvider>().clearCart();
         context.read<SaleProvider>().selectShop(shop);

@@ -24,6 +24,8 @@ class SaleProvider extends ChangeNotifier {
   List<SaleModel> _todaySales = [];
   bool _isLoadingToday = false;
   String? _todayError;
+  int _request = 0;
+  String? _loadedFor;
 
   SaleProvider({SaleService? saleService})
     : _saleService = saleService ?? SaleService();
@@ -55,8 +57,10 @@ class SaleProvider extends ChangeNotifier {
     return uniqueShopIds.length;
   }
 
-  double get todayPaidRevenue =>
-      _todaySales.fold<double>(0.0, (sum, s) => sum + s.paidAmount);
+  double get todayPaidRevenue => _todaySales.fold<double>(
+    0.0,
+    (sum, s) => sum + (s.immediatePayment ?? s.paidAmount),
+  );
 
   double get todayCreditRevenue =>
       _todaySales.fold<double>(0.0, (sum, s) => sum + s.dueAmount);
@@ -237,6 +241,8 @@ class SaleProvider extends ChangeNotifier {
       _customPaidAmount = null;
       _notes = '';
 
+      final actor = _saleService.currentSalesmanId;
+      if (actor != null) await loadTodaySales(actor);
       return saleId;
     } catch (e) {
       _submitError = e.toString();
@@ -249,17 +255,26 @@ class SaleProvider extends ChangeNotifier {
 
   /// Load today's sales for the authenticated salesman.
   Future<void> loadTodaySales(String salesmanId) async {
+    final request = ++_request;
+    if (_loadedFor != salesmanId) _todaySales = [];
+    _loadedFor = salesmanId;
     _isLoadingToday = true;
     _todayError = null;
     notifyListeners();
 
     try {
-      _todaySales = await _saleService.getTodaySales(salesmanId: salesmanId);
+      final rows = await _saleService.getTodaySales(salesmanId: salesmanId);
+      if (request == _request) _todaySales = rows;
     } catch (e) {
-      _todayError = e.toString();
+      if (request == _request) {
+        _todaySales = [];
+        _todayError = e.toString();
+      }
     } finally {
-      _isLoadingToday = false;
-      notifyListeners();
+      if (request == _request) {
+        _isLoadingToday = false;
+        notifyListeners();
+      }
     }
   }
 }

@@ -25,11 +25,16 @@ class ShopsScreen extends StatefulWidget {
 }
 
 class _ShopsScreenState extends State<ShopsScreen> {
+  final _filters = ShopFilters();
+
+  void _filtersChanged() => setState(() {});
+
   final TextEditingController _searchController = TextEditingController();
 
   @override
   void initState() {
     super.initState();
+    _filters.addListener(_filtersChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       context.read<ShopProvider>().loadShops();
     });
@@ -37,6 +42,7 @@ class _ShopsScreenState extends State<ShopsScreen> {
 
   @override
   void dispose() {
+    _filters.dispose();
     _searchController.dispose();
     super.dispose();
   }
@@ -44,8 +50,8 @@ class _ShopsScreenState extends State<ShopsScreen> {
   @override
   Widget build(BuildContext context) {
     final shopProvider = context.watch<ShopProvider>();
-    final districts = SriLankaLocations.getDistricts(shopProvider.selectedProvince);
-    final towns = SriLankaLocations.getTowns(shopProvider.selectedDistrict);
+    final districts = SriLankaLocations.getDistricts(_filters.selectedProvince);
+    final towns = SriLankaLocations.getTowns(_filters.selectedDistrict);
 
     return Scaffold(
       appBar: AppBar(
@@ -76,7 +82,7 @@ class _ShopsScreenState extends State<ShopsScreen> {
                 children: [
                   TextField(
                     controller: _searchController,
-                    onChanged: (val) => shopProvider.setSearchQuery(val),
+                    onChanged: (val) => _filters.setSearchQuery(val),
                     decoration: InputDecoration(
                       hintText: 'Search by Shop ID (SHOP-000001), name, city, phone...',
                       prefixIcon: const Icon(Icons.search_rounded),
@@ -85,7 +91,7 @@ class _ShopsScreenState extends State<ShopsScreen> {
                               icon: const Icon(Icons.clear_rounded),
                               onPressed: () {
                                 _searchController.clear();
-                                shopProvider.setSearchQuery('');
+                                _filters.setSearchQuery('');
                               },
                             )
                           : null,
@@ -99,8 +105,8 @@ class _ShopsScreenState extends State<ShopsScreen> {
                       // Province Dropdown
                       Expanded(
                         child: DropdownButtonFormField<String>(
-                          key: ValueKey('filter_prov_${shopProvider.selectedProvince}'),
-                          initialValue: shopProvider.selectedProvince,
+                          key: ValueKey('filter_prov_${_filters.selectedProvince}'),
+                          initialValue: _filters.selectedProvince,
                           isExpanded: true,
                           isDense: true,
                           decoration: InputDecoration(
@@ -137,7 +143,7 @@ class _ShopsScreenState extends State<ShopsScreen> {
                               );
                             }),
                           ],
-                          onChanged: (val) => shopProvider.setProvinceFilter(val),
+                          onChanged: (val) => _filters.setProvinceFilter(val),
                         ),
                       ),
                       const SizedBox(width: 4),
@@ -145,9 +151,9 @@ class _ShopsScreenState extends State<ShopsScreen> {
                       // District Dropdown
                       Expanded(
                         child: DropdownButtonFormField<String>(
-                          key: ValueKey('filter_dist_${shopProvider.selectedProvince}_${shopProvider.selectedDistrict}'),
-                          initialValue: districts.contains(shopProvider.selectedDistrict)
-                              ? shopProvider.selectedDistrict
+                          key: ValueKey('filter_dist_${_filters.selectedProvince}_${_filters.selectedDistrict}'),
+                          initialValue: districts.contains(_filters.selectedDistrict)
+                              ? _filters.selectedDistrict
                               : null,
                           isExpanded: true,
                           isDense: true,
@@ -185,7 +191,7 @@ class _ShopsScreenState extends State<ShopsScreen> {
                               );
                             }),
                           ],
-                          onChanged: (val) => shopProvider.setDistrictFilter(val),
+                          onChanged: (val) => _filters.setDistrictFilter(val),
                         ),
                       ),
                       const SizedBox(width: 4),
@@ -193,9 +199,9 @@ class _ShopsScreenState extends State<ShopsScreen> {
                       // Town Dropdown
                       Expanded(
                         child: DropdownButtonFormField<String>(
-                          key: ValueKey('filter_town_${shopProvider.selectedDistrict}_${shopProvider.selectedTown}'),
-                          initialValue: towns.contains(shopProvider.selectedTown)
-                              ? shopProvider.selectedTown
+                          key: ValueKey('filter_town_${_filters.selectedDistrict}_${_filters.selectedTown}'),
+                          initialValue: towns.contains(_filters.selectedTown)
+                              ? _filters.selectedTown
                               : null,
                           isExpanded: true,
                           isDense: true,
@@ -233,7 +239,7 @@ class _ShopsScreenState extends State<ShopsScreen> {
                               );
                             }),
                           ],
-                          onChanged: (val) => shopProvider.setTownFilter(val),
+                          onChanged: (val) => _filters.setTownFilter(val),
                         ),
                       ),
                     ],
@@ -266,7 +272,7 @@ class _ShopsScreenState extends State<ShopsScreen> {
       );
     }
 
-    final shops = provider.filteredShops;
+    final shops = _filters.apply(provider.shops);
 
     if (shops.isEmpty) {
       return AppEmptyState(
@@ -282,6 +288,7 @@ class _ShopsScreenState extends State<ShopsScreen> {
       onRefresh: () => provider.loadShops(),
       color: AppColors.primary,
       child: ListView.separated(
+        physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(
           AppSpacing.md,
           AppSpacing.md,
@@ -300,6 +307,7 @@ class _ShopsScreenState extends State<ShopsScreen> {
 
   Widget _buildShopCard(ShopModel shop) {
     return AppCard(
+      key: ValueKey(shop.id),
       onTap: () {
         Navigator.push(
           context,
@@ -423,13 +431,9 @@ class _ShopsScreenState extends State<ShopsScreen> {
   }
 
   void _navigateToAddShop(BuildContext context) async {
-    final shopProvider = context.read<ShopProvider>();
-    final newShop = await Navigator.push<ShopModel>(
+    await Navigator.push<ShopModel>(
       context,
       MaterialPageRoute(builder: (_) => const AddShopScreen()),
     );
-    if (newShop != null && mounted) {
-      shopProvider.loadShops();
-    }
   }
 }

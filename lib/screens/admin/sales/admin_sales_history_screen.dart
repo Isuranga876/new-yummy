@@ -1,3 +1,4 @@
+import '../../../utils/business_time.dart';
 import 'package:flutter/material.dart';
 import '../../../models/sale.dart';
 import '../../../services/sale_service.dart';
@@ -28,6 +29,8 @@ class _AdminSalesHistoryScreenState extends State<AdminSalesHistoryScreen> {
   bool _isLoading = true;
   String? _errorMessage;
 
+  bool _todayOnly = false;
+  int _request = 0;
   String _selectedStatus = 'all'; // 'all', 'paid', 'partial', 'credit'
 
   @override
@@ -43,21 +46,25 @@ class _AdminSalesHistoryScreenState extends State<AdminSalesHistoryScreen> {
   }
 
   Future<void> _loadSales() async {
+    final request = ++_request;
     setState(() {
+      _allSales = [];
       _isLoading = true;
       _errorMessage = null;
     });
 
     try {
-      final sales = await _saleService.getSales();
-      if (mounted) {
+      final sales = _todayOnly
+          ? await _saleService.getBusinessDaySales(DateTime.now())
+          : await _saleService.getSales();
+      if (mounted && request == _request) {
         setState(() {
           _allSales = sales;
           _isLoading = false;
         });
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted && request == _request) {
         setState(() {
           _errorMessage = e.toString();
           _isLoading = false;
@@ -93,7 +100,7 @@ class _AdminSalesHistoryScreenState extends State<AdminSalesHistoryScreen> {
   Widget build(BuildContext context) {
     final filtered = _filteredSales;
     final totalRevenue = filtered.fold<double>(0.0, (sum, s) => sum + s.totalAmount);
-    final totalCollected = filtered.fold<double>(0.0, (sum, s) => sum + s.paidAmount);
+    final totalCollected = filtered.fold<double>(0.0, (sum, s) => sum + (s.immediatePayment ?? s.paidAmount));
     final totalDue = filtered.fold<double>(0.0, (sum, s) => sum + s.dueAmount);
 
     return Scaffold(
@@ -140,6 +147,15 @@ class _AdminSalesHistoryScreenState extends State<AdminSalesHistoryScreen> {
                     scrollDirection: Axis.horizontal,
                     child: Row(
                       children: [
+                        FilterChip(
+                          label: const Text('Today (Sri Lanka)'),
+                          selected: _todayOnly,
+                          onSelected: (selected) {
+                            _todayOnly = selected;
+                            _loadSales();
+                          },
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
                         _buildStatusChip('All Invoices', 'all'),
                         const SizedBox(width: AppSpacing.xs),
                         _buildStatusChip('Paid Only', 'paid'),
@@ -161,13 +177,15 @@ class _AdminSalesHistoryScreenState extends State<AdminSalesHistoryScreen> {
                 vertical: AppSpacing.sm,
               ),
               color: AppColors.lightBackground,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceAround,
+              child: Wrap(
+                spacing: 12,
+                runSpacing: 6,
+                alignment: WrapAlignment.spaceAround,
                 children: [
                   _buildMetricText('Invoices', '${filtered.length}'),
-                  _buildMetricText('Total', '${AppConstants.currency} ${totalRevenue.toStringAsFixed(0)}'),
-                  _buildMetricText('Collected', '${AppConstants.currency} ${totalCollected.toStringAsFixed(0)}', color: AppColors.success),
-                  _buildMetricText('Outstanding', '${AppConstants.currency} ${totalDue.toStringAsFixed(0)}', color: totalDue > 0 ? AppColors.warning : AppColors.textSecondary),
+                  _buildMetricText('Total', '${AppConstants.currency} ${totalRevenue.toStringAsFixed(2)}'),
+                  _buildMetricText('Paid at sale', '${AppConstants.currency} ${totalCollected.toStringAsFixed(2)}', color: AppColors.success),
+                  _buildMetricText('Outstanding', '${AppConstants.currency} ${totalDue.toStringAsFixed(2)}', color: totalDue > 0 ? AppColors.warning : AppColors.textSecondary),
                 ],
               ),
             ),
@@ -251,7 +269,7 @@ class _AdminSalesHistoryScreenState extends State<AdminSalesHistoryScreen> {
           final sale = sales[index];
           final shortId = sale.id.length > 8 ? sale.id.substring(0, 8).toUpperCase() : sale.id;
           final dateStr = sale.createdAt != null
-              ? '${sale.createdAt!.day}/${sale.createdAt!.month}/${sale.createdAt!.year}  ${sale.createdAt!.hour.toString().padLeft(2, '0')}:${sale.createdAt!.minute.toString().padLeft(2, '0')}'
+              ? BusinessTime.stamp(sale.createdAt!)
               : 'Recent';
 
           return AppCard(
