@@ -28,7 +28,7 @@ class _AdminOutstandingDuesScreenState extends State<AdminOutstandingDuesScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<ShopProvider>().loadShops();
+      context.read<ShopProvider>().loadShops(activeOnly: false);
     });
   }
 
@@ -60,11 +60,11 @@ class _AdminOutstandingDuesScreenState extends State<AdminOutstandingDuesScreen>
           IconButton(
             icon: const Icon(Icons.refresh_rounded),
             tooltip: 'Refresh',
-            onPressed: () => shopProvider.loadShops(),
+            onPressed: () => shopProvider.loadShops(activeOnly: false),
           ),
         ],
       ),
-      body: SafeArea(
+      body: shopProvider.errorMessage != null || shopProvider.isLoading ? _buildDebtorList(shopProvider, filtered) : SafeArea(
         child: Column(
           children: [
             // Top Balance Summary Hero Banner
@@ -172,15 +172,15 @@ class _AdminOutstandingDuesScreenState extends State<AdminOutstandingDuesScreen>
   }
 
   Widget _buildDebtorList(ShopProvider provider, List<ShopModel> shops) {
-    if (provider.isLoading && provider.shops.isEmpty) {
+    if (provider.isLoading) {
       return const AppLoading(message: 'Calculating outstanding dues...');
     }
 
-    if (provider.errorMessage != null && provider.shops.isEmpty) {
+    if (provider.errorMessage != null) {
       return AppErrorState(
         title: 'Failed to calculate dues',
         message: provider.errorMessage!,
-        onRetry: () => provider.loadShops(),
+        onRetry: () => provider.loadShops(activeOnly: false),
       );
     }
 
@@ -193,7 +193,7 @@ class _AdminOutstandingDuesScreenState extends State<AdminOutstandingDuesScreen>
     }
 
     return RefreshIndicator(
-      onRefresh: () => provider.loadShops(),
+      onRefresh: () => provider.loadShops(activeOnly: false),
       color: AppColors.primary,
       child: ListView.separated(
         padding: const EdgeInsets.all(AppSpacing.md),

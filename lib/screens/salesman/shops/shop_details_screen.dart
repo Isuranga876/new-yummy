@@ -1,3 +1,4 @@
+import '../../../utils/business_time.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -38,6 +39,8 @@ class _ShopDetailsScreenState extends State<ShopDetailsScreen>
 
   List<SaleModel> _shopSales = [];
   List<ShopPaymentModel> _shopPayments = [];
+  Map<String, dynamic>? _pendingCollection;
+  String? _loadError;
   bool _isLoadingHistory = true;
 
   @override
@@ -57,161 +60,205 @@ class _ShopDetailsScreenState extends State<ShopDetailsScreen>
   Future<void> _loadShopData() async {
     setState(() => _isLoadingHistory = true);
     try {
+      final pending = await _shopService.pendingCollection(_currentShop.id);
       final updatedShop = await _shopService.getShopById(_currentShop.id);
+      if (updatedShop == null) throw StateError("Shop unavailable");
       final sales = await _shopService.getShopSales(_currentShop.id);
       final payments = await _shopService.getShopPayments(_currentShop.id);
 
       if (mounted) {
         setState(() {
-          if (updatedShop != null) {
-            _currentShop = updatedShop;
-          }
+          _pendingCollection = pending;
+          _loadError = null;
+          _currentShop = updatedShop;
           _shopSales = sales;
           _shopPayments = payments;
           _isLoadingHistory = false;
         });
       }
-    } catch (_) {
+    } catch (error) {
       if (mounted) {
-        setState(() => _isLoadingHistory = false);
+        setState(() {
+          _isLoadingHistory = false;
+          _loadError = error.toString();
+        });
       }
     }
   }
 
   void _showCollectDueDialog() {
-    final amountController = TextEditingController();
-    final notesController = TextEditingController();
+    final pending = _pendingCollection;
+    final amountController = TextEditingController(
+      text: pending?["p_amount"]?.toString(),
+    );
+    final notesController = TextEditingController(
+      text: pending?["p_notes"] as String?,
+    );
     final formKey = GlobalKey<FormState>();
     bool isCollecting = false;
+    final retryError = pending == null
+        ? null
+        : "Unconfirmed payment. Retry to complete it or retrieve its receipt.";
+    final requestId =
+        pending?["p_request_id"] as String? ?? ShopService.newRequestId();
 
     showDialog(
       context: context,
       barrierDismissible: false,
       builder: (dialogCtx) => StatefulBuilder(
         builder: (context, setModalState) {
-          return AlertDialog(
-            title: Row(
-              children: [
-                const Icon(Icons.payments_rounded, color: AppColors.primary),
-                const SizedBox(width: AppSpacing.sm),
-                const Text('Collect Due Payment'),
-              ],
-            ),
-            content: Form(
-              key: formKey,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Shop: ${_currentShop.name} (${_currentShop.displayShopCode})',
-                      style: AppTextStyles.bodyBold,
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Current Outstanding: ${_currentShop.formattedOutstandingDue}',
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.warning,
+          return PopScope(
+            canPop: !isCollecting,
+            child: AlertDialog(
+              title: Row(
+                children: [
+                  const Icon(Icons.payments_rounded, color: AppColors.primary),
+                  const SizedBox(width: AppSpacing.sm),
+                  const Text('Collect Due Payment'),
+                ],
+              ),
+              content: Form(
+                key: formKey,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Shop: ${_currentShop.name} (${_currentShop.displayShopCode})',
+                        style: AppTextStyles.bodyBold,
                       ),
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-
-                    AppTextField(
-                      label: 'Payment Amount (Rs.) *',
-                      hint: 'e.g. 2000',
-                      controller: amountController,
-                      keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true,
+                      const SizedBox(height: 4),
+                      Text(
+                        'Current Outstanding: ${_currentShop.formattedOutstandingDue}',
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.warning,
+                        ),
                       ),
-                      prefixIcon: const Icon(Icons.currency_rupee_rounded),
-                      validator: (val) {
-                        if (val == null || val.trim().isEmpty) {
-                          return 'Enter payment amount';
-                        }
-                        final amt = double.tryParse(val.trim());
-                        if (amt == null || amt <= 0) {
-                          return 'Enter a valid positive amount';
-                        }
-                        if (amt > _currentShop.outstandingDue) {
-                          return 'Cannot exceed outstanding due (${_currentShop.formattedOutstandingDue})';
-                        }
-                        return null;
-                      },
-                    ),
-                    const SizedBox(height: AppSpacing.md),
+                      const SizedBox(height: AppSpacing.md),
 
-                    AppTextField(
-                      label: 'Collection Notes (Optional)',
-                      hint: 'e.g. Paid in cash by shop owner',
-                      controller: notesController,
-                      prefixIcon: const Icon(Icons.note_outlined),
-                    ),
-                  ],
+                      if (retryError != null)
+                        Text(
+                          retryError,
+                          style: const TextStyle(color: AppColors.error),
+                        ),
+                      AppTextField(
+                        readOnly: pending != null || isCollecting,
+                        label: 'Payment Amount (Rs.) *',
+                        hint: 'e.g. 2000',
+                        controller: amountController,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        prefixIcon: const Icon(Icons.currency_rupee_rounded),
+                        validator: (val) {
+                          if (val == null || val.trim().isEmpty) {
+                            return 'Enter payment amount';
+                          }
+                          final amt = double.tryParse(val.trim());
+                          if (amt == null || !ShopService.validAmount(amt)) {
+                            return 'Enter a valid positive amount';
+                          }
+                          if (pending == null &&
+                              amt > _currentShop.outstandingDue) {
+                            return 'Cannot exceed outstanding due (${_currentShop.formattedOutstandingDue})';
+                          }
+                          return null;
+                        },
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+
+                      AppTextField(
+                        readOnly: pending != null || isCollecting,
+                        label: 'Collection Notes (Optional)',
+                        hint: 'e.g. Paid in cash by shop owner',
+                        controller: notesController,
+                        prefixIcon: const Icon(Icons.note_outlined),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: isCollecting ? null : () => Navigator.pop(dialogCtx),
-                child: const Text('Cancel'),
-              ),
-              ElevatedButton(
-                onPressed: isCollecting
-                    ? null
-                    : () async {
-                        if (!formKey.currentState!.validate()) return;
-                        setModalState(() => isCollecting = true);
-
-                        final amt = double.parse(amountController.text.trim());
-                        final notes = notesController.text.trim();
-                        final scaffoldMessenger = ScaffoldMessenger.of(context);
-                        final shopProv = context.read<ShopProvider>();
-                        final navigator = Navigator.of(dialogCtx);
-
-                        try {
-                          await shopProv.collectDue(
-                            shopId: _currentShop.id,
-                            amount: amt,
-                            notes: notes.isNotEmpty ? notes : null,
-                          );
-
-                          navigator.pop();
-                          scaffoldMessenger.showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                'Successfully collected Rs. ${amt.toStringAsFixed(2)}!',
-                              ),
-                              backgroundColor: AppColors.success,
-                            ),
-                          );
-                          if (mounted) {
-                            _loadShopData();
+              actions: [
+                TextButton(
+                  onPressed: isCollecting
+                      ? null
+                      : () => Navigator.pop(dialogCtx),
+                  child: const Text('Cancel'),
+                ),
+                ElevatedButton(
+                  onPressed: isCollecting
+                      ? null
+                      : () async {
+                          if (isCollecting ||
+                              !formKey.currentState!.validate()) {
+                            return;
                           }
-                        } catch (e) {
-                          setModalState(() => isCollecting = false);
-                          scaffoldMessenger.showSnackBar(
-                            SnackBar(
-                              content: Text(e.toString()),
-                              backgroundColor: AppColors.error,
-                            ),
+                          setModalState(() => isCollecting = true);
+
+                          final amt = double.parse(
+                            amountController.text.trim(),
                           );
-                        }
-                      },
-                child: isCollecting
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: AppColors.white,
-                        ),
-                      )
-                    : const Text('Confirm Payment'),
-              ),
-            ],
+                          final notes = notesController.text.trim();
+                          final scaffoldMessenger = ScaffoldMessenger.of(
+                            context,
+                          );
+                          final shopProv = context.read<ShopProvider>();
+                          final navigator = Navigator.of(dialogCtx);
+
+                          try {
+                            final remaining = await shopProv.collectDue(
+                              requestId: requestId,
+                              shopId: _currentShop.id,
+                              amount: amt,
+                              notes: notes.isNotEmpty ? notes : null,
+                            );
+
+                            if (!mounted || !dialogCtx.mounted) return;
+                            _currentShop = _currentShop.copyWith(
+                              outstandingDue: remaining,
+                            );
+                            navigator.pop();
+                            scaffoldMessenger.showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  'Successfully collected Rs. ${amt.toStringAsFixed(2)}!',
+                                ),
+                                backgroundColor: AppColors.success,
+                              ),
+                            );
+                            if (mounted) {
+                              _loadShopData();
+                            }
+                          } catch (e) {
+                            if (!dialogCtx.mounted) return;
+                            navigator.pop();
+                            if (mounted) _loadShopData();
+                            scaffoldMessenger.showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  '$e Check payment history before retrying.',
+                                ),
+                                backgroundColor: AppColors.error,
+                              ),
+                            );
+                          }
+                        },
+                  child: isCollecting
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: AppColors.white,
+                          ),
+                        )
+                      : const Text('Confirm Payment'),
+                ),
+              ],
+            ),
           );
         },
       ),
@@ -233,256 +280,296 @@ class _ShopDetailsScreenState extends State<ShopDetailsScreen>
           ),
         ],
       ),
-      body: SafeArea(
-        child: NestedScrollView(
-          headerSliverBuilder: (context, innerBoxIsScrolled) {
-            return [
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.all(AppSpacing.lg),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      // Shop Header Card with Shop Code
-                      AppCard(
+      body: _loadError != null
+          ? Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(_loadError!),
+                  TextButton(
+                    onPressed: _isLoadingHistory ? null : _loadShopData,
+                    child: const Text("Retry"),
+                  ),
+                ],
+              ),
+            )
+          : SafeArea(
+              child: NestedScrollView(
+                headerSliverBuilder: (context, innerBoxIsScrolled) {
+                  return [
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.all(AppSpacing.lg),
                         child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Row(
-                              children: [
-                                Container(
-                                  padding: const EdgeInsets.all(AppSpacing.md),
-                                  decoration: BoxDecoration(
-                                    color: AppColors.primaryLight,
-                                    borderRadius: AppRadius.radiusMd,
-                                  ),
-                                  child: const Icon(
-                                    Icons.storefront_rounded,
-                                    color: AppColors.primary,
-                                    size: 32,
-                                  ),
-                                ),
-                                const SizedBox(width: AppSpacing.md),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
+                            // Shop Header Card with Shop Code
+                            AppCard(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
                                     children: [
                                       Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: AppSpacing.xs + 2,
-                                          vertical: 2,
+                                        padding: const EdgeInsets.all(
+                                          AppSpacing.md,
                                         ),
                                         decoration: BoxDecoration(
-                                          color: AppColors.lightBackground,
-                                          borderRadius: AppRadius.radiusSm,
-                                          border: Border.all(
-                                            color: AppColors.border,
-                                          ),
+                                          color: AppColors.primaryLight,
+                                          borderRadius: AppRadius.radiusMd,
                                         ),
-                                        child: Text(
-                                          shop.displayShopCode,
-                                          style: const TextStyle(
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.bold,
-                                            color: AppColors.textSecondary,
-                                          ),
+                                        child: const Icon(
+                                          Icons.storefront_rounded,
+                                          color: AppColors.primary,
+                                          size: 32,
                                         ),
                                       ),
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        shop.name,
-                                        style: AppTextStyles.heading2,
-                                      ),
-                                      Text(
-                                        'Owner: ${shop.ownerName}',
-                                        style: AppTextStyles.body.copyWith(
-                                          color: AppColors.textSecondary,
+                                      const SizedBox(width: AppSpacing.md),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal:
+                                                        AppSpacing.xs + 2,
+                                                    vertical: 2,
+                                                  ),
+                                              decoration: BoxDecoration(
+                                                color:
+                                                    AppColors.lightBackground,
+                                                borderRadius:
+                                                    AppRadius.radiusSm,
+                                                border: Border.all(
+                                                  color: AppColors.border,
+                                                ),
+                                              ),
+                                              child: Text(
+                                                shop.displayShopCode,
+                                                style: const TextStyle(
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.bold,
+                                                  color:
+                                                      AppColors.textSecondary,
+                                                ),
+                                              ),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              shop.name,
+                                              style: AppTextStyles.heading2,
+                                            ),
+                                            Text(
+                                              'Owner: ${shop.ownerName}',
+                                              style: AppTextStyles.body
+                                                  .copyWith(
+                                                    color:
+                                                        AppColors.textSecondary,
+                                                  ),
+                                            ),
+                                          ],
                                         ),
                                       ),
                                     ],
                                   ),
-                                ),
-                              ],
-                            ),
-                            const Divider(height: AppSpacing.lg),
+                                  const Divider(height: AppSpacing.lg),
 
-                            // Phone & Copy
-                            _buildInfoRow(
-                              icon: Icons.phone_rounded,
-                              label: 'Contact Number',
-                              value: shop.phone,
-                              trailing: IconButton(
-                                icon: const Icon(Icons.copy_rounded, size: 18),
-                                tooltip: 'Copy Phone',
-                                onPressed: () {
-                                  Clipboard.setData(
-                                    ClipboardData(text: shop.phone),
-                                  );
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                      content: Text(
-                                        'Phone copied to clipboard',
+                                  // Phone & Copy
+                                  _buildInfoRow(
+                                    icon: Icons.phone_rounded,
+                                    label: 'Contact Number',
+                                    value: shop.phone,
+                                    trailing: IconButton(
+                                      icon: const Icon(
+                                        Icons.copy_rounded,
+                                        size: 18,
                                       ),
-                                    ),
-                                  );
-                                },
-                              ),
-                            ),
-                            const SizedBox(height: AppSpacing.sm),
-
-                            // Region
-                            _buildInfoRow(
-                              icon: Icons.map_rounded,
-                              label: 'Location',
-                              value:
-                                  '${shop.city}, ${shop.district} (${shop.province} Province)',
-                            ),
-                            const SizedBox(height: AppSpacing.sm),
-
-                            // Address
-                            _buildInfoRow(
-                              icon: Icons.location_on_rounded,
-                              label: 'Street Address',
-                              value: shop.address,
-                            ),
-                          ],
-                        ),
-                      ),
-
-                      const SizedBox(height: AppSpacing.md),
-
-                      // Outstanding Due Balance Card
-                      AppCard(
-                        color: shop.hasOutstandingDue
-                            ? AppColors.warningLight
-                            : AppColors.successLight,
-                        borderColor:
-                            (shop.hasOutstandingDue
-                                    ? AppColors.warning
-                                    : AppColors.success)
-                                .withValues(alpha: 0.3),
-                        child: Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(AppSpacing.md),
-                              decoration: BoxDecoration(
-                                color:
-                                    (shop.hasOutstandingDue
-                                            ? AppColors.warning
-                                            : AppColors.success)
-                                        .withValues(alpha: 0.2),
-                                shape: BoxShape.circle,
-                              ),
-                              child: Icon(
-                                shop.hasOutstandingDue
-                                    ? Icons.warning_amber_rounded
-                                    : Icons.check_circle_outline_rounded,
-                                color: shop.hasOutstandingDue
-                                    ? AppColors.warning
-                                    : AppColors.success,
-                                size: 28,
-                              ),
-                            ),
-                            const SizedBox(width: AppSpacing.md),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'Outstanding Balance',
-                                    style: AppTextStyles.caption.copyWith(
-                                      fontWeight: FontWeight.bold,
-                                      color: shop.hasOutstandingDue
-                                          ? AppColors.warning
-                                          : AppColors.success,
+                                      tooltip: 'Copy Phone',
+                                      onPressed: () {
+                                        Clipboard.setData(
+                                          ClipboardData(text: shop.phone),
+                                        );
+                                        ScaffoldMessenger.of(
+                                          context,
+                                        ).showSnackBar(
+                                          const SnackBar(
+                                            content: Text(
+                                              'Phone copied to clipboard',
+                                            ),
+                                          ),
+                                        );
+                                      },
                                     ),
                                   ),
-                                  Text(
-                                    shop.formattedOutstandingDue,
-                                    style: AppTextStyles.heading2.copyWith(
-                                      color: shop.hasOutstandingDue
-                                          ? AppColors.warning
-                                          : AppColors.success,
-                                    ),
+                                  const SizedBox(height: AppSpacing.sm),
+
+                                  // Region
+                                  _buildInfoRow(
+                                    icon: Icons.map_rounded,
+                                    label: 'Location',
+                                    value:
+                                        '${shop.city}, ${shop.district} (${shop.province} Province)',
+                                  ),
+                                  const SizedBox(height: AppSpacing.sm),
+
+                                  // Address
+                                  _buildInfoRow(
+                                    icon: Icons.location_on_rounded,
+                                    label: 'Street Address',
+                                    value: shop.address,
                                   ),
                                 ],
                               ),
                             ),
-                            if (shop.hasOutstandingDue)
-                              ElevatedButton.icon(
-                                icon: const Icon(
-                                  Icons.payment_rounded,
-                                  size: 16,
-                                ),
-                                label: const Text('Collect Due'),
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: AppColors.warning,
-                                  foregroundColor: AppColors.white,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: AppSpacing.md,
-                                    vertical: AppSpacing.xs,
+
+                            const SizedBox(height: AppSpacing.md),
+
+                            // Outstanding Due Balance Card
+                            AppCard(
+                              color: shop.hasOutstandingDue
+                                  ? AppColors.warningLight
+                                  : AppColors.successLight,
+                              borderColor:
+                                  (shop.hasOutstandingDue
+                                          ? AppColors.warning
+                                          : AppColors.success)
+                                      .withValues(alpha: 0.3),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.all(
+                                      AppSpacing.md,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color:
+                                          (shop.hasOutstandingDue
+                                                  ? AppColors.warning
+                                                  : AppColors.success)
+                                              .withValues(alpha: 0.2),
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: Icon(
+                                      shop.hasOutstandingDue
+                                          ? Icons.warning_amber_rounded
+                                          : Icons.check_circle_outline_rounded,
+                                      color: shop.hasOutstandingDue
+                                          ? AppColors.warning
+                                          : AppColors.success,
+                                      size: 28,
+                                    ),
                                   ),
-                                ),
-                                onPressed: _showCollectDueDialog,
+                                  const SizedBox(width: AppSpacing.md),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'Outstanding Balance',
+                                          style: AppTextStyles.caption.copyWith(
+                                            fontWeight: FontWeight.bold,
+                                            color: shop.hasOutstandingDue
+                                                ? AppColors.warning
+                                                : AppColors.success,
+                                          ),
+                                        ),
+                                        Text(
+                                          shop.formattedOutstandingDue,
+                                          style: AppTextStyles.heading2
+                                              .copyWith(
+                                                color: shop.hasOutstandingDue
+                                                    ? AppColors.warning
+                                                    : AppColors.success,
+                                              ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  if (shop.hasOutstandingDue ||
+                                      _pendingCollection != null)
+                                    ElevatedButton.icon(
+                                      icon: const Icon(
+                                        Icons.payment_rounded,
+                                        size: 16,
+                                      ),
+                                      label: Text(
+                                        _pendingCollection == null
+                                            ? 'Collect Due'
+                                            : 'Retry Payment',
+                                      ),
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: AppColors.warning,
+                                        foregroundColor: AppColors.white,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: AppSpacing.md,
+                                          vertical: AppSpacing.xs,
+                                        ),
+                                      ),
+                                      onPressed: _isLoadingHistory
+                                          ? null
+                                          : _showCollectDueDialog,
+                                    ),
+                                ],
                               ),
+                            ),
+
+                            const SizedBox(height: AppSpacing.md),
+
+                            // Action Button: Create Sale
+                            AppButton(
+                              text: 'Create Sale for ${shop.name}',
+                              icon: Icons.add_shopping_cart_rounded,
+                              onPressed: () {
+                                context.read<SaleProvider>().clearCart();
+                                context.read<SaleProvider>().selectShop(shop);
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => const CreateSaleScreen(),
+                                  ),
+                                );
+                              },
+                            ),
                           ],
                         ),
                       ),
+                    ),
 
-                      const SizedBox(height: AppSpacing.md),
-
-                      // Action Button: Create Sale
-                      AppButton(
-                        text: 'Create Sale for ${shop.name}',
-                        icon: Icons.add_shopping_cart_rounded,
-                        onPressed: () {
-                          context.read<SaleProvider>().clearCart();
-                          context.read<SaleProvider>().selectShop(shop);
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => const CreateSaleScreen(),
+                    // Tab Bar Header
+                    SliverPersistentHeader(
+                      pinned: true,
+                      delegate: _SliverAppBarDelegate(
+                        TabBar(
+                          controller: _tabController,
+                          labelColor: AppColors.primary,
+                          unselectedLabelColor: AppColors.textMuted,
+                          indicatorColor: AppColors.primary,
+                          indicatorWeight: 3,
+                          tabs: [
+                            Tab(text: 'Sales Invoices (${_shopSales.length})'),
+                            Tab(
+                              text: 'Payment Ledger (${_shopPayments.length})',
                             ),
-                          );
-                        },
+                          ],
+                        ),
                       ),
-                    ],
-                  ),
+                    ),
+                  ];
+                },
+                body: TabBarView(
+                  controller: _tabController,
+                  children: [
+                    // Tab 1: Sales Invoices
+                    _buildSalesTab(),
+
+                    // Tab 2: Payments & Collections History
+                    _buildPaymentsTab(),
+                  ],
                 ),
               ),
-
-              // Tab Bar Header
-              SliverPersistentHeader(
-                pinned: true,
-                delegate: _SliverAppBarDelegate(
-                  TabBar(
-                    controller: _tabController,
-                    labelColor: AppColors.primary,
-                    unselectedLabelColor: AppColors.textMuted,
-                    indicatorColor: AppColors.primary,
-                    indicatorWeight: 3,
-                    tabs: [
-                      Tab(text: 'Sales Invoices (${_shopSales.length})'),
-                      Tab(text: 'Payment Ledger (${_shopPayments.length})'),
-                    ],
-                  ),
-                ),
-              ),
-            ];
-          },
-          body: TabBarView(
-            controller: _tabController,
-            children: [
-              // Tab 1: Sales Invoices
-              _buildSalesTab(),
-
-              // Tab 2: Payments & Collections History
-              _buildPaymentsTab(),
-            ],
-          ),
-        ),
-      ),
+            ),
     );
   }
 
@@ -510,7 +597,7 @@ class _ShopDetailsScreenState extends State<ShopDetailsScreen>
             ? sale.id.substring(0, 8).toUpperCase()
             : sale.id;
         final dateStr = sale.createdAt != null
-            ? '${sale.createdAt!.day}/${sale.createdAt!.month}/${sale.createdAt!.year} at ${sale.createdAt!.hour.toString().padLeft(2, '0')}:${sale.createdAt!.minute.toString().padLeft(2, '0')}'
+            ? BusinessTime.stamp(sale.createdAt!)
             : 'Recent';
 
         return AppCard(
@@ -609,7 +696,7 @@ class _ShopDetailsScreenState extends State<ShopDetailsScreen>
       itemBuilder: (context, index) {
         final payment = _shopPayments[index];
         final dateStr = payment.createdAt != null
-            ? '${payment.createdAt!.day}/${payment.createdAt!.month}/${payment.createdAt!.year}  ${payment.createdAt!.hour.toString().padLeft(2, '0')}:${payment.createdAt!.minute.toString().padLeft(2, '0')}'
+            ? BusinessTime.stamp(payment.createdAt!)
             : 'Recent';
 
         return AppCard(

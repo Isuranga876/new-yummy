@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../utils/app_colors.dart';
 import '../utils/app_spacing.dart';
 import '../utils/app_text_styles.dart';
 
 /// Reusable form text field with consistent styling, error handling, and labels.
 class AppTextField extends StatelessWidget {
+  final List<TextInputFormatter>? inputFormatters;
   final String? label;
   final String? hint;
   final TextEditingController? controller;
@@ -21,6 +23,7 @@ class AppTextField extends StatelessWidget {
 
   const AppTextField({
     super.key,
+    this.inputFormatters,
     this.label,
     this.hint,
     this.controller,
@@ -53,6 +56,7 @@ class AppTextField extends StatelessWidget {
           const SizedBox(height: AppSpacing.xs),
         ],
         TextFormField(
+          inputFormatters: inputFormatters,
           controller: controller,
           keyboardType: keyboardType,
           obscureText: obscureText,

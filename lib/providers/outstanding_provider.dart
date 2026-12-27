@@ -14,14 +14,15 @@ class OutstandingProvider extends ChangeNotifier {
   String? _errorMessage;
 
   OutstandingProvider({OutstandingService? outstandingService})
-      : _outstandingService = outstandingService ?? OutstandingService();
+    : _outstandingService = outstandingService ?? OutstandingService();
 
   bool get isLoading => _isLoading;
   bool get isCollecting => _isCollecting;
   String? get errorMessage => _errorMessage;
 
-  double getOutstandingForShop(String shopId) => _outstandingMap[shopId] ?? 0.0;
-  ShopOutstandingSummary? getSummaryForShop(String shopId) => _summaryMap[shopId];
+  double? getOutstandingForShop(String shopId) => _outstandingMap[shopId];
+  ShopOutstandingSummary? getSummaryForShop(String shopId) =>
+      _summaryMap[shopId];
 
   /// Load fresh outstanding balance for a shop directly from database
   Future<double> loadShopOutstanding(String shopId) async {
@@ -35,7 +36,7 @@ class OutstandingProvider extends ChangeNotifier {
       return balance;
     } catch (e) {
       _errorMessage = e.toString();
-      return _outstandingMap[shopId] ?? 0.0;
+      rethrow;
     } finally {
       _isLoading = false;
       notifyListeners();
@@ -68,6 +69,7 @@ class OutstandingProvider extends ChangeNotifier {
     required double amount,
     String? notes,
   }) async {
+    if (_isCollecting) throw StateError('Collection already in progress.');
     _isCollecting = true;
     _errorMessage = null;
     notifyListeners();

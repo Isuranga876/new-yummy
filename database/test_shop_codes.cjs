@@ -1,0 +1,24 @@
+const {PGlite}=require('@electric-sql/pglite');
+const assert=require('node:assert/strict');
+const sql=require('node:fs').readFileSync(__dirname+'/shop_codes_review.sql','utf8');
+(async()=>{
+ const db=new PGlite();
+ const rows=async()=> (await db.query('select id,shop_code from shops order by id')).rows;
+ await db.exec(`create table shops(id uuid primary key default gen_random_uuid(),shop_code text,created_at timestamptz default now());
+ insert into shops(shop_code) values(null),(null);`);
+ const ids=(await rows()).map(r=>r.id);
+ await db.exec(sql);
+ const backfilled=await rows();
+ assert.deepEqual(backfilled.map(r=>r.id),ids);
+ assert.deepEqual(backfilled.map(r=>r.shop_code),['SHOP-000001','SHOP-000002']);
+ await db.exec(sql);
+ assert.deepEqual(await rows(),backfilled);
+ await db.exec("insert into shops(shop_code) values (null),('SHOP-000001'); insert into shops default values;");
+ assert.deepEqual((await rows()).map(r=>r.shop_code).sort(),[1,2,3,4,5].map(n=>'SHOP-00000'+n));
+ await assert.rejects(db.exec("update shops set shop_code=null"));
+ await db.exec("drop table shops; create table shops(id uuid primary key default gen_random_uuid(),shop_code text,created_at timestamptz); insert into shops(shop_code) values('SHOP-999999'),(' '),('OLD');");
+ await db.exec(sql);
+ assert.deepEqual((await rows()).map(r=>r.shop_code).sort(),['OLD','SHOP-1000000','SHOP-999999']);
+ console.log('PASS UUID preservation, backfill, rerun, inserts, immutable codes, existing codes and overflow');
+ await db.close();
+})().catch(e=>{console.error(e.message);process.exitCode=1});

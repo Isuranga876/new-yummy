@@ -1,3 +1,4 @@
+import '../../utils/business_time.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../providers/auth_provider.dart';
@@ -44,7 +45,7 @@ class _SalesmanDashboardScreenState extends State<SalesmanDashboardScreen> {
   }
 
   String _getGreeting() {
-    final hour = DateTime.now().hour;
+    final hour = BusinessTime.now().hour;
     if (hour < 12) {
       return 'Good Morning';
     } else if (hour < 17) {
@@ -55,7 +56,7 @@ class _SalesmanDashboardScreenState extends State<SalesmanDashboardScreen> {
   }
 
   String _getGreetingEmoji() {
-    final hour = DateTime.now().hour;
+    final hour = BusinessTime.now().hour;
     if (hour < 12) {
       return '☀️';
     } else if (hour < 17) {
@@ -297,7 +298,7 @@ class _SalesmanDashboardScreenState extends State<SalesmanDashboardScreen> {
                     Expanded(
                       child: SummaryCard(
                         title: "Today's Bills",
-                        value: '${saleProvider.todayBillsCount}',
+                        value: saleProvider.todayError == null ? '${saleProvider.todayBillsCount}' : 'Unavailable',
                         icon: Icons.receipt_long_rounded,
                         subtitle: 'Created by you today',
                         onTap: () {
@@ -312,7 +313,7 @@ class _SalesmanDashboardScreenState extends State<SalesmanDashboardScreen> {
                     Expanded(
                       child: SummaryCard(
                         title: "Today's Revenue",
-                        value: saleProvider.formattedTodayRevenue,
+                        value: saleProvider.todayError == null ? saleProvider.formattedTodayRevenue : 'Unavailable',
                         icon: Icons.monetization_on_rounded,
                         subtitle: '${saleProvider.todayShopsCount} shops visited',
                         iconColor: AppColors.success,

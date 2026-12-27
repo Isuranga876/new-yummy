@@ -10,6 +10,8 @@ class SaleModel {
   final double totalAmount;
   final double paidAmount;
   final double dueAmount;
+  // paidAmount also includes subsequent collections. Only the ledger loads payments.
+  final double? immediatePayment;
   final String paymentStatus; // 'paid', 'partial', or 'credit'
   final String? notes;
   final DateTime? createdAt;
@@ -26,6 +28,7 @@ class SaleModel {
     required this.shopId,
     required this.totalAmount,
     this.paidAmount = 0.0,
+    this.immediatePayment,
     this.dueAmount = 0.0,
     required this.paymentStatus,
     this.notes,
@@ -97,6 +100,9 @@ class SaleModel {
       shopId: json['shop_id'] as String,
       totalAmount: total,
       paidAmount: effectivePaid,
+      immediatePayment: (json['shop_payments'] as List?)
+          ?.where((p) => p['payment_type'] == 'sale_payment')
+          .fold<double>(0, (sum, p) => sum + _toDouble(p['amount'])),
       dueAmount: effectiveDue,
       paymentStatus: status,
       notes: json['notes'] as String?,

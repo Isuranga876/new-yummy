@@ -41,7 +41,9 @@ class ShopModel {
   String get town => city;
 
   /// Human-readable Shop ID (e.g. "SHOP-000001")
-  String get displayShopCode => shopCode.isNotEmpty ? shopCode : 'SHOP-PENDING';
+  String get displayShopCode => shopCode.trim().isNotEmpty
+      ? shopCode.trim()
+      : 'ID ${id.split('-').first}';
 
   /// Single-line location summary (e.g. "Maharagama, Colombo")
   String get locationSummary => '$city, $district';

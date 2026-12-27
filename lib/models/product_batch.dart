@@ -5,7 +5,7 @@ class ProductBatchModel {
   final String productId;
   final String? productName;
   final String? packSize;
-  final int batchNumber;
+  final String batchNumber;
   final int initialQuantity;
   final int currentQuantity;
   final DateTime receivedAt;
@@ -42,18 +42,6 @@ class ProductBatchModel {
       initialQuantity > 0 ? (soldQuantity / initialQuantity) * 100 : 0.0;
 
   factory ProductBatchModel.fromJson(Map<String, dynamic> json) {
-    final rawBatch = json['batch_number'];
-    int parsedBatch = 1;
-    if (rawBatch is int) {
-      parsedBatch = rawBatch;
-    } else if (rawBatch is num) {
-      parsedBatch = rawBatch.toInt();
-    } else if (rawBatch is String) {
-      parsedBatch = int.tryParse(rawBatch) ??
-          int.tryParse(rawBatch.replaceAll(RegExp(r'[^0-9]'), '')) ??
-          1;
-    }
-
     return ProductBatchModel(
       id: json['id'] as String,
       productId: json['product_id'] as String,
@@ -63,7 +51,7 @@ class ProductBatchModel {
       packSize: json['products'] != null
           ? (json['products'] is Map ? json['products']['pack_size'] as String? : null)
           : null,
-      batchNumber: parsedBatch,
+      batchNumber: json['batch_number']?.toString() ?? '',
       initialQuantity: _toInt(json['initial_quantity']),
       currentQuantity: _toInt(json['current_quantity']),
       receivedAt: json['received_at'] != null

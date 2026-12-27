@@ -20,7 +20,7 @@ class StockProvider extends ChangeNotifier {
   String? _errorMessage;
 
   StockProvider({StockService? stockService})
-      : _stockService = stockService ?? StockService();
+    : _stockService = stockService ?? StockService();
 
   // Getters
   List<ProductBatchModel> get batches => _batches;
@@ -66,28 +66,15 @@ class StockProvider extends ChangeNotifier {
     }
   }
 
-  /// Get the predicted next auto-generated batch number for a product
-  Future<int> getNextBatchNumber(String productId) async {
-    try {
-      return await _stockService.getNextBatchNumber(productId);
-    } catch (_) {
-      final productBatches = _batches.where((b) => b.productId == productId);
-      if (productBatches.isNotEmpty) {
-        final maxBatch = productBatches
-            .map((b) => b.batchNumber)
-            .reduce((a, b) => a > b ? a : b);
-        return maxBatch + 1;
-      }
-      return 1;
-    }
-  }
-
-  /// Receive a new stock batch for a product (batch number generated atomically by database)
+  /// Receive the production batch identified by the Admin.
   Future<bool> addStockBatch({
     required String productId,
+    required String batchNumber,
     required int quantity,
+    required double unitCost,
     String? notes,
   }) async {
+    if (_isSaving) return false;
     _isSaving = true;
     _errorMessage = null;
     notifyListeners();
@@ -95,7 +82,9 @@ class StockProvider extends ChangeNotifier {
     try {
       await _stockService.addStockBatch(
         productId: productId,
+        batchNumber: batchNumber,
         quantity: quantity,
+        unitCost: unitCost,
         notes: notes,
       );
 
@@ -144,8 +133,9 @@ class StockProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      _selectedBatchDistributions =
-          await _stockService.getBatchDistribution(batch.id);
+      _selectedBatchDistributions = await _stockService.getBatchDistribution(
+        batch.id,
+      );
     } catch (e) {
       _errorMessage = e.toString();
     } finally {

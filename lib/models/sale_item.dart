@@ -15,7 +15,7 @@ class SaleItemModel {
   final String? productName;
   final String? packSize;
   final String? productCode;
-  final int? batchNumber;
+  final String? batchNumber;
 
   const SaleItemModel({
     required this.id,
@@ -65,7 +65,7 @@ class SaleItemModel {
       productName: productObj?['name'] as String?,
       packSize: productObj?['pack_size'] as String?,
       productCode: productObj?['product_code'] as String?,
-      batchNumber: batchObj != null ? _toInt(batchObj['batch_number']) : null,
+      batchNumber: batchObj?['batch_number']?.toString(),
     );
   }
 

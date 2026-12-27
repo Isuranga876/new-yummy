@@ -91,11 +91,15 @@ class ProductProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<double?> defaultCost(String id) => _productService.defaultCost(id);
+  Future<Map<String,dynamic>> profit(String id) => _productService.profit(id);
+
   /// Register a new product in the catalog (starts with 0 stock)
   Future<bool> addProduct({
     required String name,
     required String packSize,
     required double price,
+    required double defaultCost,
   }) async {
     _isSaving = true;
     _operationError = null;
@@ -106,6 +110,7 @@ class ProductProvider extends ChangeNotifier {
         name: name,
         packSize: packSize,
         price: price,
+        defaultCost: defaultCost,
       );
 
       _products.insert(0, createdProduct);
@@ -127,6 +132,7 @@ class ProductProvider extends ChangeNotifier {
     required String name,
     required String packSize,
     required double price,
+    required double defaultCost,
   }) async {
     _isSaving = true;
     _operationError = null;
@@ -138,6 +144,7 @@ class ProductProvider extends ChangeNotifier {
         name: name,
         packSize: packSize,
         price: price,
+        defaultCost: defaultCost,
       );
 
       final index = _products.indexWhere((p) => p.id == id);

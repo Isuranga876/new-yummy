@@ -1,3 +1,4 @@
+import '../../../utils/business_time.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../../models/sale.dart';
@@ -31,6 +32,7 @@ class _AdminShopDetailsScreenState extends State<AdminShopDetailsScreen>
   late ShopModel _currentShop;
   List<SaleModel> _shopSales = [];
   List<ShopPaymentModel> _shopPayments = [];
+  String? _loadError;
   bool _isLoading = true;
 
   @override
@@ -51,22 +53,22 @@ class _AdminShopDetailsScreenState extends State<AdminShopDetailsScreen>
     setState(() => _isLoading = true);
     try {
       final updatedShop = await _shopService.getShopById(_currentShop.id);
+      if (updatedShop == null) throw StateError("Shop unavailable");
       final sales = await _shopService.getShopSales(_currentShop.id);
       final payments = await _shopService.getShopPayments(_currentShop.id);
 
       if (mounted) {
         setState(() {
-          if (updatedShop != null) {
-            _currentShop = updatedShop;
-          }
+          _loadError = null;
+          _currentShop = updatedShop;
           _shopSales = sales;
           _shopPayments = payments;
           _isLoading = false;
         });
       }
-    } catch (_) {
+    } catch (error) {
       if (mounted) {
-        setState(() => _isLoading = false);
+        setState(() { _isLoading = false; _loadError = error.toString(); });
       }
     }
   }
@@ -95,7 +97,7 @@ class _AdminShopDetailsScreenState extends State<AdminShopDetailsScreen>
           ),
         ],
       ),
-      body: SafeArea(
+      body: _loadError != null ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [Text(_loadError!), TextButton(onPressed: _isLoading ? null : _loadDetails, child: const Text("Retry"))])) : SafeArea(
         child: NestedScrollView(
           headerSliverBuilder: (context, innerBoxIsScrolled) {
             return [
@@ -340,7 +342,7 @@ class _AdminShopDetailsScreenState extends State<AdminShopDetailsScreen>
         final sale = _shopSales[index];
         final shortInvoiceId = sale.id.length > 8 ? sale.id.substring(0, 8).toUpperCase() : sale.id;
         final dateStr = sale.createdAt != null
-            ? '${sale.createdAt!.day}/${sale.createdAt!.month}/${sale.createdAt!.year}  ${sale.createdAt!.hour.toString().padLeft(2, '0')}:${sale.createdAt!.minute.toString().padLeft(2, '0')}'
+            ? BusinessTime.stamp(sale.createdAt!)
             : 'Recent';
 
         return AppCard(
@@ -424,7 +426,7 @@ class _AdminShopDetailsScreenState extends State<AdminShopDetailsScreen>
       itemBuilder: (context, index) {
         final payment = _shopPayments[index];
         final dateStr = payment.createdAt != null
-            ? '${payment.createdAt!.day}/${payment.createdAt!.month}/${payment.createdAt!.year}  ${payment.createdAt!.hour.toString().padLeft(2, '0')}:${payment.createdAt!.minute.toString().padLeft(2, '0')}'
+            ? BusinessTime.stamp(payment.createdAt!)
             : 'Recent';
 
         return AppCard(

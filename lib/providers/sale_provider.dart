@@ -24,9 +24,11 @@ class SaleProvider extends ChangeNotifier {
   List<SaleModel> _todaySales = [];
   bool _isLoadingToday = false;
   String? _todayError;
+  int _request = 0;
+  String? _loadedFor;
 
   SaleProvider({SaleService? saleService})
-      : _saleService = saleService ?? SaleService();
+    : _saleService = saleService ?? SaleService();
 
   // Getters - Active Billing
   ShopModel? get selectedShop => _selectedShop;
@@ -44,10 +46,8 @@ class SaleProvider extends ChangeNotifier {
 
   int get todayBillsCount => _todaySales.length;
 
-  double get todayRevenue => _todaySales.fold<double>(
-        0.0,
-        (sum, s) => sum + s.totalAmount,
-      );
+  double get todayRevenue =>
+      _todaySales.fold<double>(0.0, (sum, s) => sum + s.totalAmount);
 
   String get formattedTodayRevenue =>
       '${AppConstants.currency} ${todayRevenue.toStringAsFixed(2)}';
@@ -57,16 +57,15 @@ class SaleProvider extends ChangeNotifier {
     return uniqueShopIds.length;
   }
 
-  double get todayPaidRevenue => _todaySales
-      .fold<double>(0.0, (sum, s) => sum + s.paidAmount);
+  double get todayPaidRevenue => _todaySales.fold<double>(
+    0.0,
+    (sum, s) => sum + (s.immediatePayment ?? s.paidAmount),
+  );
 
-  double get todayCreditRevenue => _todaySales
-      .fold<double>(0.0, (sum, s) => sum + s.dueAmount);
+  double get todayCreditRevenue =>
+      _todaySales.fold<double>(0.0, (sum, s) => sum + s.dueAmount);
 
-  double get totalAmount => _cartItems.fold<double>(
-        0.0,
-        (sum, item) => sum + item.subtotal,
-      );
+  double get totalAmount => SaleService.invoiceTotal(_cartItems);
 
   String get formattedTotalAmount =>
       '${AppConstants.currency} ${totalAmount.toStringAsFixed(2)}';
@@ -79,10 +78,7 @@ class SaleProvider extends ChangeNotifier {
       return 0.0;
     } else {
       // Partial payment
-      final custom = _customPaidAmount ?? 0.0;
-      if (custom >= totalAmount) return totalAmount;
-      if (custom <= 0) return 0.0;
-      return custom;
+      return _customPaidAmount ?? 0.0;
     }
   }
 
@@ -98,10 +94,8 @@ class SaleProvider extends ChangeNotifier {
   String get formattedDueAmount =>
       '${AppConstants.currency} ${dueAmount.toStringAsFixed(2)}';
 
-  int get totalItemsCount => _cartItems.fold<int>(
-        0,
-        (sum, item) => sum + item.quantity,
-      );
+  int get totalItemsCount =>
+      _cartItems.fold<int>(0, (sum, item) => sum + item.quantity);
 
   void selectShop(ShopModel shop) {
     _selectedShop = shop;
@@ -120,13 +114,7 @@ class SaleProvider extends ChangeNotifier {
 
   void setCustomPaidAmount(double amount) {
     _customPaidAmount = amount;
-    if (amount >= totalAmount && totalAmount > 0) {
-      _paymentStatus = 'paid';
-    } else if (amount > 0 && amount < totalAmount) {
-      _paymentStatus = 'partial';
-    } else if (amount <= 0) {
-      _paymentStatus = 'credit';
-    }
+    _paymentStatus = 'partial';
     notifyListeners();
   }
 
@@ -152,12 +140,10 @@ class SaleProvider extends ChangeNotifier {
         currentItem.quantity = product.stockQuantity;
       }
     } else {
-      final effectiveQuantity =
-          quantity > product.stockQuantity ? product.stockQuantity : quantity;
-      _cartItems.add(CartItem(
-        product: product,
-        quantity: effectiveQuantity,
-      ));
+      final effectiveQuantity = quantity > product.stockQuantity
+          ? product.stockQuantity
+          : quantity;
+      _cartItems.add(CartItem(product: product, quantity: effectiveQuantity));
     }
     notifyListeners();
   }
@@ -170,8 +156,9 @@ class SaleProvider extends ChangeNotifier {
         _cartItems.removeAt(index);
       } else {
         final maxStock = _cartItems[index].availableStock;
-        _cartItems[index].quantity =
-            newQuantity > maxStock ? maxStock : newQuantity;
+        _cartItems[index].quantity = newQuantity > maxStock
+            ? maxStock
+            : newQuantity;
       }
       notifyListeners();
     }
@@ -228,6 +215,12 @@ class SaleProvider extends ChangeNotifier {
       throw 'Cannot submit an empty bill. Please add products.';
     }
 
+    if (_isSubmitting) throw 'Sale already in progress.';
+    SaleService.validatePayment(
+      _paymentStatus,
+      effectivePaidAmount,
+      totalAmount,
+    );
     _isSubmitting = true;
     _submitError = null;
     notifyListeners();
@@ -248,6 +241,8 @@ class SaleProvider extends ChangeNotifier {
       _customPaidAmount = null;
       _notes = '';
 
+      final actor = _saleService.currentSalesmanId;
+      if (actor != null) await loadTodaySales(actor);
       return saleId;
     } catch (e) {
       _submitError = e.toString();
@@ -260,17 +255,26 @@ class SaleProvider extends ChangeNotifier {
 
   /// Load today's sales for the authenticated salesman.
   Future<void> loadTodaySales(String salesmanId) async {
+    final request = ++_request;
+    if (_loadedFor != salesmanId) _todaySales = [];
+    _loadedFor = salesmanId;
     _isLoadingToday = true;
     _todayError = null;
     notifyListeners();
 
     try {
-      _todaySales = await _saleService.getTodaySales(salesmanId: salesmanId);
+      final rows = await _saleService.getTodaySales(salesmanId: salesmanId);
+      if (request == _request) _todaySales = rows;
     } catch (e) {
-      _todayError = e.toString();
+      if (request == _request) {
+        _todaySales = [];
+        _todayError = e.toString();
+      }
     } finally {
-      _isLoadingToday = false;
-      notifyListeners();
+      if (request == _request) {
+        _isLoadingToday = false;
+        notifyListeners();
+      }
     }
   }
 }

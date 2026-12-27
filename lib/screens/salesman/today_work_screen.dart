@@ -1,3 +1,4 @@
+import '../../utils/business_time.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../providers/auth_provider.dart';
@@ -188,10 +189,10 @@ class _TodayWorkScreenState extends State<TodayWorkScreen> {
               const SizedBox(width: AppSpacing.md),
               Expanded(
                 child: SummaryCard(
-                  title: 'Paid vs Credit',
-                  value: '${AppConstants.currency} ${provider.todayPaidRevenue.toStringAsFixed(0)}',
+                  title: 'Paid at sale',
+                  value: '${AppConstants.currency} ${provider.todayPaidRevenue.toStringAsFixed(2)}',
                   icon: Icons.payments_rounded,
-                  subtitle: 'Credit: ${AppConstants.currency} ${provider.todayCreditRevenue.toStringAsFixed(0)}',
+                  subtitle: 'Still due: ${AppConstants.currency} ${provider.todayCreditRevenue.toStringAsFixed(2)}',
                   iconColor: AppColors.warning,
                   iconBackgroundColor: AppColors.warningLight,
                 ),
@@ -250,7 +251,7 @@ class _TodayWorkScreenState extends State<TodayWorkScreen> {
 
   Widget _buildSaleLogRow(BuildContext context, sale) {
     final timeStr = sale.createdAt != null
-        ? '${sale.createdAt!.hour.toString().padLeft(2, '0')}:${sale.createdAt!.minute.toString().padLeft(2, '0')}'
+        ? BusinessTime.time(sale.createdAt!)
         : '--:--';
 
     return AppCard(

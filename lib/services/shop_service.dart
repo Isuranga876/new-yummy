@@ -1,3 +1,7 @@
+import 'dart:convert';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'dart:math';
+
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/sale.dart';
@@ -12,7 +16,7 @@ class ShopService {
       SupabaseService.isInitialized ? SupabaseService.client : null;
 
   /// Fetch all active shops with optional filters for province, district, town, and search.
-  /// Also computes outstanding due for each shop safely from sales and payments.
+  /// Also computes outstanding due for each shop safely using the server balance.
   Future<List<ShopModel>> getShops({
     String? search,
     String? province,
@@ -44,10 +48,22 @@ class ShopService {
         query = query.eq('city', town.trim());
       }
 
-      final data = await query.order('created_at', ascending: false);
-      var rawShops = (data as List)
-          .map((json) => ShopModel.fromJson(json))
-          .toList();
+      // Continue even when PostgREST caps a page below our requested size.
+      final rawShops = <ShopModel>[];
+      while (true) {
+        final page = await (rawShops.isEmpty
+                ? query
+                : query.gt('id', rawShops.last.id))
+            .order('id')
+            .limit(500);
+        if (page.isEmpty) break;
+        rawShops.addAll(page.map(ShopModel.fromJson));
+      }
+      rawShops.sort((a, b) {
+        final date = (b.createdAt?.microsecondsSinceEpoch ?? 0)
+            .compareTo(a.createdAt?.microsecondsSinceEpoch ?? 0);
+        return date != 0 ? date : a.id.compareTo(b.id);
+      });
 
       // Fetch outstanding due balances for the returned shops
       final duesMap = await _getDuesMapForShops(
@@ -55,14 +71,14 @@ class ShopService {
       );
 
       var shops = rawShops.map((s) {
-        final due = duesMap[s.id] ?? 0.0;
+        final due = duesMap[s.id]!;
         return s.copyWith(outstandingDue: due);
       }).toList();
 
       if (search != null && search.trim().isNotEmpty) {
         final queryStr = search.trim().toLowerCase();
         shops = shops.where((s) {
-          final code = s.shopCode.toLowerCase();
+          final code = s.displayShopCode.toLowerCase();
           final name = s.name.toLowerCase();
           final owner = s.ownerName.toLowerCase();
           final phone = s.phone.toLowerCase();
@@ -83,99 +99,58 @@ class ShopService {
     }
   }
 
-  /// Helper to calculate outstanding due for a list of shop IDs:
-  /// Outstanding Due = Sum of Unpaid Balances on Sales (Credit + Partial Unpaid) - Total Due Collections.
-  /// Fully paid sales (payment_status = 'paid' or due_amount = 0) do NOT add to outstanding due.
-  Future<Map<String, double>> _getDuesMapForShops(List<String> shopIds) async {
-    final client = _client;
-    if (client == null || shopIds.isEmpty) return {};
+  final Future<dynamic> Function(String, Map<String, dynamic>)? _rpc;
+  final String? _actorId;
+  ShopService({this._rpc, this._actorId});
 
-    try {
-      // 1. Total Unpaid Due from Sales per Shop
-      final salesData = await client
-          .from('sales')
-          .select(
-            'shop_id, total_amount, paid_amount, due_amount, payment_status',
-          )
-          .filter('shop_id', 'in', shopIds);
-
-      final salesDueTotals = <String, double>{};
-      for (final row in salesData as List) {
-        final sid = row['shop_id'] as String;
-        final status = (row['payment_status'] ?? '').toString().toLowerCase();
-        final totalAmt = _toDouble(row['total_amount']);
-        final paidAmt = _toDouble(row['paid_amount']);
-        final dueAmt = _toDouble(row['due_amount']);
-
-        double saleDue = 0.0;
-        if (status == 'paid') {
-          // Full paid sales have 0 outstanding due
-          saleDue = 0.0;
-        } else if (status == 'credit') {
-          saleDue = totalAmt > 0 ? totalAmt : dueAmt;
-        } else if (status == 'partial') {
-          if (dueAmt > 0) {
-            saleDue = dueAmt;
-          } else if (totalAmt > paidAmt) {
-            saleDue = totalAmt - paidAmt;
-          }
-        } else {
-          // Fallback if status is unassigned
-          if (dueAmt > 0) {
-            saleDue = dueAmt;
-          } else if (totalAmt > paidAmt && paidAmt > 0) {
-            saleDue = totalAmt - paidAmt;
-          } else if (paidAmt == 0 && totalAmt > 0) {
-            saleDue = totalAmt;
-          }
-        }
-
-        salesDueTotals[sid] = (salesDueTotals[sid] ?? 0.0) + saleDue;
-      }
-
-      // 2. Total Subsequent Due Collections per Shop
-      final dueCollectionsTotals = <String, double>{};
-      try {
-        final paymentsData = await client
-            .from('shop_payments')
-            .select('shop_id, amount, payment_type')
-            .filter('shop_id', 'in', shopIds);
-
-        for (final row in paymentsData as List) {
-          final sid = row['shop_id'] as String;
-          final pType = (row['payment_type'] ?? '').toString().toLowerCase();
-          final amt = _toDouble(row['amount']);
-
-          // Only deduct collections specifically collected towards due
-          if (pType == 'due_collection') {
-            dueCollectionsTotals[sid] =
-                (dueCollectionsTotals[sid] ?? 0.0) + amt;
-          }
-        }
-      } catch (_) {
-        // If shop_payments table not yet created in Supabase, gracefully ignore
-      }
-
-      // 3. Compute Dues
-      final dues = <String, double>{};
-      for (final sid in shopIds) {
-        final totalUnpaidSales = salesDueTotals[sid] ?? 0.0;
-        final totalDueCollections = dueCollectionsTotals[sid] ?? 0.0;
-        final diff = totalUnpaidSales - totalDueCollections;
-        dues[sid] = diff > 0 ? diff : 0.0;
-      }
-
-      return dues;
-    } catch (_) {
-      return {};
-    }
+  String _pendingKey(String shopId) {
+    final actor = _actorId ?? SupabaseService.currentUser?.id;
+    if (actor == null) throw StateError('Sign in before collecting payments.');
+    return 'pending.collection.$actor.$shopId';
   }
 
-  static double _toDouble(dynamic val, [double defaultValue = 0.0]) {
-    if (val == null) return defaultValue;
-    if (val is num) return val.toDouble();
-    if (val is String) return double.tryParse(val) ?? defaultValue;
-    return defaultValue;
+  Future<Map<String, dynamic>?> pendingCollection(String shopId) async {
+    final prefs = await SharedPreferences.getInstance();
+    final stored = prefs.getString(_pendingKey(shopId));
+    return stored == null ? null : jsonDecode(stored) as Map<String, dynamic>;
+  }
+
+  Future<dynamic> _call(String name, Map<String, dynamic> params) {
+    if (_rpc != null) return _rpc(name, params);
+    final client = _client;
+    if (client == null) throw StateError('Supabase client is not initialized.');
+    return client.rpc(name, params: params);
+  }
+
+  static double _money(dynamic value) {
+    final n = value is num
+        ? value.toDouble()
+        : value is String
+        ? double.tryParse(value)
+        : null;
+    if (n == null ||
+        !n.isFinite ||
+        n < 0 ||
+        double.parse(n.toStringAsFixed(2)) != n) {
+      throw const FormatException('Invalid monetary value from server.');
+    }
+    return n;
+  }
+
+  Future<double> getShopOutstanding(String shopId) async =>
+      _money(await _call('shop_current_outstanding', {'p_shop_id': shopId}));
+
+  Future<Map<String, double>> _getDuesMapForShops(List<String> ids) async {
+    final balances = <String, double>{};
+    // Bound concurrent requests until a bulk RPC is available.
+    for (var i = 0; i < ids.length; i += 8) {
+      await Future.wait(
+        ids.skip(i).take(8).map((id) async {
+          balances[id] = await getShopOutstanding(id);
+        }),
+      );
+    }
+    return balances;
   }
 
   /// Fetch a single shop by its ID with calculated outstanding due.
@@ -193,8 +168,7 @@ class ShopService {
       if (data == null) return null;
       final shop = ShopModel.fromJson(data);
 
-      final duesMap = await _getDuesMapForShops([id]);
-      return shop.copyWith(outstandingDue: duesMap[id] ?? 0.0);
+      return shop.copyWith(outstandingDue: await getShopOutstanding(id));
     } catch (e) {
       throw 'Failed to load shop details: ${e.toString()}';
     }
@@ -281,38 +255,92 @@ class ShopService {
     }
   }
 
-  /// Collect outstanding due safely via the atomic `collect_shop_due` RPC.
+  static final _pending = <String>{};
+  static String newRequestId() {
+    final random = Random.secure();
+    return List.generate(
+      16,
+      (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+    ).join();
+  }
+
+  static bool validAmount(double amount) =>
+      amount.isFinite &&
+      amount > 0 &&
+      amount <= 99999999.99 &&
+      double.parse(amount.toStringAsFixed(2)) == amount;
+
   Future<double> collectDue({
     required String shopId,
     required double amount,
     String? notes,
+    String? requestId,
   }) async {
-    final client = _client;
-    if (client == null) throw 'Supabase client is not initialized.';
-
-    if (amount <= 0) {
-      throw 'Payment amount must be greater than zero.';
-    }
-
-    try {
-      final result = await client.rpc(
-        'collect_shop_due',
-        params: {
-          'p_shop_id': shopId,
-          'p_amount': amount,
-          'p_notes': (notes != null && notes.trim().isNotEmpty)
-              ? notes.trim()
-              : null,
-        },
+    if (!validAmount(amount)) {
+      throw ArgumentError(
+        'Enter a positive amount with up to two decimal places.',
       );
-
-      return (result as num?)?.toDouble() ?? 0.0;
-    } catch (e) {
-      final msg = e.toString();
-      if (msg.contains('exceeds outstanding due')) {
-        throw 'Payment amount cannot exceed the current outstanding due.';
+    }
+    if (!_pending.add(shopId)) {
+      throw StateError('Collection already in progress.');
+    }
+    try {
+      final key = _pendingKey(shopId);
+      final prefs = await SharedPreferences.getInstance();
+      final stored = prefs.getString(key);
+      final normalizedNotes = notes == null || notes.trim().isEmpty
+          ? null
+          : notes.trim();
+      final params = stored == null
+          ? <String, dynamic>{
+              'p_shop_id': shopId,
+              'p_amount': amount,
+              'p_notes': normalizedNotes,
+              'p_request_id': requestId ?? newRequestId(),
+            }
+          : jsonDecode(stored) as Map<String, dynamic>;
+      if (params['p_amount'] != amount ||
+          params['p_notes'] != normalizedNotes ||
+          params['p_shop_id'] != shopId) {
+        throw StateError(
+          'Resolve the previous collection before starting another.',
+        );
       }
-      throw 'Failed to collect due: $msg';
+      if (stored == null && !await prefs.setString(key, jsonEncode(params))) {
+        throw StateError('Cannot save payment request.');
+      }
+      if (_pendingKey(shopId) != key) throw StateError('Account changed.');
+      final dynamic result;
+      try {
+        result = await _call('collect_shop_due_once', params);
+      } on PostgrestException catch (error) {
+        // A business-rule exception rolls back the transaction. Transport
+        // errors and unreadable receipts must retain the exact pending payload.
+        if (error.code == 'P0001' &&
+            (stored == null ||
+                error.message.contains('exceeds outstanding due')) &&
+            !error.message.contains('conflict')) {
+          await prefs.remove(key);
+        }
+        rethrow;
+      }
+      if (result is! Map ||
+          result['shop_id'] != shopId ||
+          _money(result['collected_amount']) != amount) {
+        throw const FormatException('Unexpected collection receipt.');
+      }
+      final remaining = _money(result['remaining_outstanding']);
+      if (!await prefs.remove(key)) {
+        throw StateError('Could not clear payment request.');
+      }
+      return remaining;
+    } on PostgrestException catch (e) {
+      if (e.message.contains('exceeds')) {
+        throw 'Payment cannot exceed current outstanding.';
+      }
+      rethrow;
+    } finally {
+      _pending.remove(shopId);
     }
   }
 

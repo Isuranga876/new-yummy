@@ -11,26 +11,127 @@ class ShopProvider extends ChangeNotifier {
   bool _isLoading = false;
   String? _errorMessage;
 
+  int _loadVersion = 0;
+  bool _registering = false;
+
+  ShopProvider({ShopService? shopService})
+    : _shopService = shopService ?? ShopService();
+
+  List<ShopModel> get shops => _shops;
+  bool get isLoading => _isLoading;
+  String? get errorMessage => _errorMessage;
+
+  /// Shops with positive outstanding balances
+  List<ShopModel> get shopsWithDues =>
+      _shops.where((s) => s.hasOutstandingDue).toList();
+
+  /// Total sum of all outstanding balances
+  double get totalOutstandingDues =>
+      _shops.fold<double>(0.0, (sum, s) => sum + s.outstandingDue);
+
+  /// Load shops from Supabase with safe due calculations
+  Future<void> loadShops({bool activeOnly = true}) async {
+    final version = ++_loadVersion;
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      final rows = await _shopService.getShops(activeOnly: activeOnly);
+      if (version == _loadVersion) {
+        _shops = {for (final shop in rows) shop.id: shop}.values.toList();
+      }
+    } catch (e) {
+      if (version == _loadVersion) _errorMessage = e.toString();
+    } finally {
+      if (version == _loadVersion) {
+        _isLoading = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  /// Add a new shop and refresh the shared list
+  Future<ShopModel> addShop({
+    required String name,
+    required String ownerName,
+    required String phone,
+    required String province,
+    required String district,
+    required String city,
+    required String address,
+  }) async {
+    if (_registering) throw StateError('Registration already in progress.');
+    _registering = true;
+    try {
+      final newShop = await _shopService.createShop(
+        name: name,
+        ownerName: ownerName,
+        phone: phone,
+        province: province,
+        district: district,
+        city: city,
+        address: address,
+      );
+
+      _shops = [newShop, ..._shops.where((s) => s.id != newShop.id)];
+      await loadShops();
+      return newShop;
+    } finally {
+      _registering = false;
+    }
+  }
+
+  final _collecting = <String>{};
+
+  /// Collect due payment from a shop via atomic RPC and update local state
+  Future<double> collectDue({
+    required String shopId,
+    required double amount,
+    String? notes,
+    String? requestId,
+  }) async {
+    if (!_collecting.add(shopId)) {
+      throw StateError('Collection already in progress.');
+    }
+    try {
+      final remaining = await _shopService.collectDue(
+        shopId: shopId,
+        amount: amount,
+        notes: notes,
+        requestId: requestId,
+      );
+
+      // Update shop's outstanding due locally
+      final index = _shops.indexWhere((s) => s.id == shopId);
+      if (index >= 0) {
+        _shops[index] = _shops[index].copyWith(outstandingDue: remaining);
+      }
+
+      return remaining;
+    } finally {
+      _collecting.remove(shopId);
+      notifyListeners();
+    }
+  }
+}
+
+/// Each route owns its filters. Only shop data is shared.
+class ShopFilters extends ChangeNotifier {
   // Filter States
   String _searchQuery = '';
   String? _selectedProvince;
   String? _selectedDistrict;
   String? _selectedTown;
 
-  ShopProvider({ShopService? shopService})
-      : _shopService = shopService ?? ShopService();
-
-  List<ShopModel> get shops => _shops;
-  bool get isLoading => _isLoading;
-  String? get errorMessage => _errorMessage;
   String get searchQuery => _searchQuery;
   String? get selectedProvince => _selectedProvince;
   String? get selectedDistrict => _selectedDistrict;
   String? get selectedTown => _selectedTown;
 
   /// Filtered shops list based on search and cascading location filters
-  List<ShopModel> get filteredShops {
-    return _shops.where((shop) {
+  List<ShopModel> apply(List<ShopModel> shops) {
+    return shops.where((shop) {
       if (_selectedProvince != null &&
           _selectedProvince != 'All' &&
           shop.province.toLowerCase() != _selectedProvince!.toLowerCase()) {
@@ -47,8 +148,9 @@ class ShopProvider extends ChangeNotifier {
         return false;
       }
       if (_searchQuery.isNotEmpty) {
-        final q = _searchQuery.toLowerCase();
-        final match = shop.shopCode.toLowerCase().contains(q) ||
+        final q = _searchQuery.trim().toLowerCase();
+        final match =
+            shop.displayShopCode.toLowerCase().contains(q) ||
             shop.name.toLowerCase().contains(q) ||
             shop.ownerName.toLowerCase().contains(q) ||
             shop.phone.toLowerCase().contains(q) ||
@@ -58,30 +160,6 @@ class ShopProvider extends ChangeNotifier {
       }
       return true;
     }).toList();
-  }
-
-  /// Shops with positive outstanding balances
-  List<ShopModel> get shopsWithDues =>
-      _shops.where((s) => s.hasOutstandingDue).toList();
-
-  /// Total sum of all outstanding balances
-  double get totalOutstandingDues =>
-      _shops.fold<double>(0.0, (sum, s) => sum + s.outstandingDue);
-
-  /// Load shops from Supabase with safe due calculations
-  Future<void> loadShops() async {
-    _isLoading = true;
-    _errorMessage = null;
-    notifyListeners();
-
-    try {
-      _shops = await _shopService.getShops();
-    } catch (e) {
-      _errorMessage = e.toString();
-    } finally {
-      _isLoading = false;
-      notifyListeners();
-    }
   }
 
   void setSearchQuery(String query) {
@@ -113,72 +191,5 @@ class ShopProvider extends ChangeNotifier {
     _selectedDistrict = null;
     _selectedTown = null;
     notifyListeners();
-  }
-
-  /// Add a new shop and refresh the shared list
-  Future<ShopModel> addShop({
-    required String name,
-    required String ownerName,
-    required String phone,
-    required String province,
-    required String district,
-    required String city,
-    required String address,
-  }) async {
-    _isLoading = true;
-    _errorMessage = null;
-    notifyListeners();
-
-    try {
-      final newShop = await _shopService.createShop(
-        name: name,
-        ownerName: ownerName,
-        phone: phone,
-        province: province,
-        district: district,
-        city: city,
-        address: address,
-      );
-
-      await loadShops();
-      return newShop;
-    } catch (e) {
-      _errorMessage = e.toString();
-      _isLoading = false;
-      notifyListeners();
-      rethrow;
-    }
-  }
-
-  /// Collect due payment from a shop via atomic RPC and update local state
-  Future<double> collectDue({
-    required String shopId,
-    required double amount,
-    String? notes,
-  }) async {
-    _isLoading = true;
-    notifyListeners();
-
-    try {
-      final remaining = await _shopService.collectDue(
-        shopId: shopId,
-        amount: amount,
-        notes: notes,
-      );
-
-      // Update shop's outstanding due locally
-      final index = _shops.indexWhere((s) => s.id == shopId);
-      if (index >= 0) {
-        _shops[index] = _shops[index].copyWith(outstandingDue: remaining);
-      }
-
-      return remaining;
-    } catch (e) {
-      _errorMessage = e.toString();
-      rethrow;
-    } finally {
-      _isLoading = false;
-      notifyListeners();
-    }
   }
 }

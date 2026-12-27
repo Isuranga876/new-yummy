@@ -81,6 +81,18 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
       return;
     }
 
+    if (_paymentMode == 'partial') {
+      final input = _customPaidController.text.trim();
+      if (!RegExp(r'^\d+(?:\.\d{1,2})?$').hasMatch(input)) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Enter a partial payment with up to two decimal places.')),
+        );
+        return;
+      }
+      saleProvider.setCustomPaidAmount(double.parse(input));
+    } else {
+      saleProvider.setPaymentStatus(_paymentMode);
+    }
     saleProvider.setNotes(_notesController.text.trim());
 
     try {
@@ -328,7 +340,7 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
                             isSelected: _paymentMode == 'partial',
                             onTap: () {
                               setState(() => _paymentMode = 'partial');
-                              saleProvider.setPaymentStatus('partial');
+                              saleProvider.setCustomPaidAmount(double.tryParse(_customPaidController.text.trim()) ?? 0);
                             },
                           ),
                         ),
