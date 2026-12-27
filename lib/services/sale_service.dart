@@ -8,6 +8,31 @@ class SaleService {
   SupabaseClient? get _client =>
       SupabaseService.isInitialized ? SupabaseService.client : null;
 
+  static double invoiceTotal(List<CartItem> items) =>
+      items.fold<int>(
+        0,
+        (sum, item) => sum + (item.product.price * 100).round() * item.quantity,
+      ) /
+      100;
+
+  static void validatePayment(String status, double amount, double total) {
+    if (!amount.isFinite ||
+        amount < 0 ||
+        amount > total ||
+        double.parse(amount.toStringAsFixed(2)) != amount) {
+      throw 'Enter a valid payment with up to two decimal places.';
+    }
+    final valid = switch (status) {
+      'paid' => amount == total,
+      'credit' => amount == 0,
+      'partial' => amount > 0 && amount < total,
+      _ => false,
+    };
+    if (!valid) {
+      throw 'Payment amount does not match the selected payment mode.';
+    }
+  }
+
   /// Execute atomic sale creation via Supabase RPC `create_sale_transaction`.
   /// Performs row locking, stock validation, partial/full payment recording,
   /// FIFO batch deduction, and bill generation.
@@ -15,7 +40,7 @@ class SaleService {
     required String shopId,
     required String paymentStatus,
     required List<CartItem> items,
-    double? paidAmount,
+    required double paidAmount,
     String? notes,
   }) async {
     final client = _client;
@@ -25,40 +50,25 @@ class SaleService {
       throw 'Cannot create a sale with an empty cart.';
     }
 
+    validatePayment(paymentStatus, paidAmount, invoiceTotal(items));
     try {
       final itemsPayload = items.map((item) {
-        return {
-          'product_id': item.product.id,
-          'quantity': item.quantity,
-        };
+        return {'product_id': item.product.id, 'quantity': item.quantity};
       }).toList();
 
-      dynamic result;
-      try {
-        // Try Step 08 version with 5 parameters (supporting partial payments)
-        result = await client.rpc('create_sale_transaction', params: {
+      final result = await client.rpc(
+        'create_sale_transaction',
+        params: {
           'p_shop_id': shopId,
           'p_payment_status': paymentStatus.toLowerCase(),
           'p_items': itemsPayload,
-          'p_notes': (notes != null && notes.trim().isNotEmpty) ? notes.trim() : null,
+          'p_notes': (notes != null && notes.trim().isNotEmpty)
+              ? notes.trim()
+              : null,
           'p_paid_amount': paidAmount,
-        });
-      } catch (rpcErr) {
-        final errStr = rpcErr.toString();
-        // If Supabase schema does not have the 5th parameter (p_paid_amount), fallback to 4-parameter RPC
-        if (errStr.contains('PGRST202') || errStr.contains('p_paid_amount')) {
-          result = await client.rpc('create_sale_transaction', params: {
-            'p_shop_id': shopId,
-            'p_payment_status': paymentStatus.toLowerCase(),
-            'p_items': itemsPayload,
-            'p_notes': (notes != null && notes.trim().isNotEmpty) ? notes.trim() : null,
-          });
-        } else {
-          rethrow;
-        }
-      }
-
-      return result.toString();
+        },
+      );
+      return result as String;
     } catch (e) {
       final errorMsg = e.toString();
       if (errorMsg.contains('Insufficient batch stock') ||
@@ -67,10 +77,6 @@ class SaleService {
       }
       if (errorMsg.contains('Shop does not exist or is inactive')) {
         throw 'Selected shop is currently inactive or invalid.';
-      }
-      if (errorMsg.contains('Invalid payment status: partial') ||
-          errorMsg.contains('check_payment_status')) {
-        throw 'Partial Payment requires the Step 08 SQL migration. Please run step_08_shop_payment_history.sql in Supabase SQL Editor.';
       }
       throw 'Failed to process sale: $errorMsg';
     }
@@ -127,7 +133,9 @@ class SaleService {
         query = query.eq('shop_id', shopId);
       }
 
-      if (paymentStatus != null && paymentStatus.isNotEmpty && paymentStatus != 'all') {
+      if (paymentStatus != null &&
+          paymentStatus.isNotEmpty &&
+          paymentStatus != 'all') {
         query = query.eq('payment_status', paymentStatus.toLowerCase());
       }
 

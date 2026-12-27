@@ -131,7 +131,7 @@ void main() {
 
   group('ProductBatchModel & Normalization Tests', () {
     test(
-      'Batch number normalizes numeric text inputs to integer representation',
+      'Batch identifiers preserve leading zeros and accept legacy integers',
       () {
         final batch1 = ProductBatchModel.fromJson({
           'id': 'b-1',
@@ -158,10 +158,10 @@ void main() {
           'current_quantity': 1000,
         });
 
-        expect(batch1.batchNumber, 1);
-        expect(batch2.batchNumber, 1);
-        expect(batch3.batchNumber, 1);
-        expect(batch1.displayBatchNumber, 'Batch #1');
+        expect(batch1.batchNumber, '001');
+        expect(batch2.batchNumber, '01');
+        expect(batch3.batchNumber, '1');
+        expect(batch1.displayBatchNumber, 'Batch #001');
         expect(batch1.displayName, 'Tea — 50 g');
       },
     );
@@ -179,7 +179,7 @@ void main() {
 
       final batch = ProductBatchModel.fromJson(batchJson);
 
-      expect(batch.batchNumber, 1);
+      expect(batch.batchNumber, '1');
       expect(batch.displayName, 'Tea — 100 g');
       expect(batch.initialQuantity, 1000);
       expect(batch.currentQuantity, 250);
@@ -194,7 +194,7 @@ void main() {
         productId: 'prod-001',
         productName: 'Tea',
         packSize: '50 g',
-        batchNumber: 2,
+        batchNumber: '2',
         initialQuantity: 500,
         currentQuantity: 0,
         receivedAt: DateTime.now(),
@@ -215,7 +215,7 @@ void main() {
           productId: 'prod-tea-50g',
           productName: 'Tea',
           packSize: '50 g',
-          batchNumber: 1,
+          batchNumber: '1',
           initialQuantity: 1000,
           currentQuantity: 1000,
           receivedAt: DateTime.now(),
@@ -227,7 +227,7 @@ void main() {
           productId: 'prod-tea-100g',
           productName: 'Tea',
           packSize: '100 g',
-          batchNumber: 1,
+          batchNumber: '1',
           initialQuantity: 1000,
           currentQuantity: 1000,
           receivedAt: DateTime.now(),
@@ -468,7 +468,7 @@ void main() {
                 'pack_size': '50 g',
                 'product_code': 'P001',
               },
-              'product_batches': {'batch_number': 1},
+              'product_batches': {'batch_number': 'TEA-001'},
             },
           ],
         };
@@ -489,6 +489,7 @@ void main() {
         expect(sale.shop?.displayShopCode, 'SHOP-000025');
         expect(sale.salesmanName, 'Kamal Silva');
         expect(sale.items.length, 1);
+        expect(sale.items.single.batchNumber, 'TEA-001');
       },
     );
   });

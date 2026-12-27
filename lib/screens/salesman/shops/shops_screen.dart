@@ -258,7 +258,7 @@ class _ShopsScreenState extends State<ShopsScreen> {
       return const AppLoading(message: 'Loading shops from central database...');
     }
 
-    if (provider.errorMessage != null && provider.shops.isEmpty) {
+    if (provider.errorMessage != null) {
       return AppErrorState(
         title: 'Failed to load shops',
         message: provider.errorMessage!,

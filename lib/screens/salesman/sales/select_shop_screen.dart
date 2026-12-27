@@ -137,7 +137,7 @@ class _SelectShopScreenState extends State<SelectShopScreen> {
       return const AppLoading(message: 'Loading shops...');
     }
 
-    if (provider.errorMessage != null && provider.shops.isEmpty) {
+    if (provider.errorMessage != null) {
       return AppErrorState(
         title: 'Failed to load shops',
         message: provider.errorMessage!,

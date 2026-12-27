@@ -48,30 +48,35 @@ class ProductService {
     }
   }
 
+  ProductModel _saveResult(dynamic data) => ProductModel.fromJson(data as Map<String,dynamic>);
+
+  // Admin data stays out of shared product models and provider caches.
+  Future<double?> defaultCost(String id) async {
+    final value = await SupabaseService.client.rpc('admin_default_cost', params: {'p_product_id': id});
+    return value == null ? null : double.parse(value.toString());
+  }
+
+  Future<Map<String,dynamic>> profit(String id) async {
+    final result = await SupabaseService.client.rpc('admin_product_profit', params: {'p_product_id': id});
+    return result as Map<String,dynamic>;
+  }
+
   /// Register a new product catalog definition.
   /// Generates product definition only with automatically assigned product code.
   Future<ProductModel> createProduct({
     required String name,
     required String packSize,
     required double price,
+    required double defaultCost,
   }) async {
     final client = _client;
     if (client == null) throw 'Supabase client is not initialized.';
 
     try {
-      final insertedData = await client
-          .from('products')
-          .insert({
-            'name': name.trim(),
-            'pack_size': packSize.trim(),
-            'price': price,
-            'stock_quantity': 0,
-            'is_active': true,
-          })
-          .select()
-          .single();
-
-      return ProductModel.fromJson(insertedData);
+      return _saveResult(await client.rpc('admin_save_product', params: {
+        'p_product_id': null, 'p_name': name.trim(), 'p_pack_size': packSize,
+        'p_price': price, 'p_default_cost': defaultCost,
+      }));
     } catch (e) {
       final errorMsg = e.toString();
       if (errorMsg.contains('idx_products_unique_name_pack') ||
@@ -88,24 +93,16 @@ class ProductService {
     required String name,
     required String packSize,
     required double price,
+    required double defaultCost,
   }) async {
     final client = _client;
     if (client == null) throw 'Supabase client is not initialized.';
 
     try {
-      final data = await client
-          .from('products')
-          .update({
-            'name': name.trim(),
-            'pack_size': packSize.trim(),
-            'price': price,
-            'updated_at': DateTime.now().toIso8601String(),
-          })
-          .eq('id', id)
-          .select()
-          .single();
-
-      return ProductModel.fromJson(data);
+      return _saveResult(await client.rpc('admin_save_product', params: {
+        'p_product_id': id, 'p_name': name.trim(), 'p_pack_size': packSize,
+        'p_price': price, 'p_default_cost': defaultCost,
+      }));
     } catch (e) {
       final errorMsg = e.toString();
       if (errorMsg.contains('idx_products_unique_name_pack') ||

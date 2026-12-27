@@ -18,7 +18,7 @@ class ShopProvider extends ChangeNotifier {
   String? _selectedTown;
 
   ShopProvider({ShopService? shopService})
-      : _shopService = shopService ?? ShopService();
+    : _shopService = shopService ?? ShopService();
 
   List<ShopModel> get shops => _shops;
   bool get isLoading => _isLoading;
@@ -48,7 +48,8 @@ class ShopProvider extends ChangeNotifier {
       }
       if (_searchQuery.isNotEmpty) {
         final q = _searchQuery.toLowerCase();
-        final match = shop.shopCode.toLowerCase().contains(q) ||
+        final match =
+            shop.shopCode.toLowerCase().contains(q) ||
             shop.name.toLowerCase().contains(q) ||
             shop.ownerName.toLowerCase().contains(q) ||
             shop.phone.toLowerCase().contains(q) ||
@@ -69,13 +70,13 @@ class ShopProvider extends ChangeNotifier {
       _shops.fold<double>(0.0, (sum, s) => sum + s.outstandingDue);
 
   /// Load shops from Supabase with safe due calculations
-  Future<void> loadShops() async {
+  Future<void> loadShops({bool activeOnly = true}) async {
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
 
     try {
-      _shops = await _shopService.getShops();
+      _shops = await _shopService.getShops(activeOnly: activeOnly);
     } catch (e) {
       _errorMessage = e.toString();
     } finally {
@@ -150,20 +151,24 @@ class ShopProvider extends ChangeNotifier {
     }
   }
 
+  final _collecting = <String>{};
+
   /// Collect due payment from a shop via atomic RPC and update local state
   Future<double> collectDue({
     required String shopId,
     required double amount,
     String? notes,
+    String? requestId,
   }) async {
-    _isLoading = true;
-    notifyListeners();
-
+    if (!_collecting.add(shopId)) {
+      throw StateError('Collection already in progress.');
+    }
     try {
       final remaining = await _shopService.collectDue(
         shopId: shopId,
         amount: amount,
         notes: notes,
+        requestId: requestId,
       );
 
       // Update shop's outstanding due locally
@@ -173,11 +178,8 @@ class ShopProvider extends ChangeNotifier {
       }
 
       return remaining;
-    } catch (e) {
-      _errorMessage = e.toString();
-      rethrow;
     } finally {
-      _isLoading = false;
+      _collecting.remove(shopId);
       notifyListeners();
     }
   }

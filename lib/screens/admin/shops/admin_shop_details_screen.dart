@@ -31,6 +31,7 @@ class _AdminShopDetailsScreenState extends State<AdminShopDetailsScreen>
   late ShopModel _currentShop;
   List<SaleModel> _shopSales = [];
   List<ShopPaymentModel> _shopPayments = [];
+  String? _loadError;
   bool _isLoading = true;
 
   @override
@@ -51,22 +52,22 @@ class _AdminShopDetailsScreenState extends State<AdminShopDetailsScreen>
     setState(() => _isLoading = true);
     try {
       final updatedShop = await _shopService.getShopById(_currentShop.id);
+      if (updatedShop == null) throw StateError("Shop unavailable");
       final sales = await _shopService.getShopSales(_currentShop.id);
       final payments = await _shopService.getShopPayments(_currentShop.id);
 
       if (mounted) {
         setState(() {
-          if (updatedShop != null) {
-            _currentShop = updatedShop;
-          }
+          _loadError = null;
+          _currentShop = updatedShop;
           _shopSales = sales;
           _shopPayments = payments;
           _isLoading = false;
         });
       }
-    } catch (_) {
+    } catch (error) {
       if (mounted) {
-        setState(() => _isLoading = false);
+        setState(() { _isLoading = false; _loadError = error.toString(); });
       }
     }
   }
@@ -95,7 +96,7 @@ class _AdminShopDetailsScreenState extends State<AdminShopDetailsScreen>
           ),
         ],
       ),
-      body: SafeArea(
+      body: _loadError != null ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [Text(_loadError!), TextButton(onPressed: _isLoading ? null : _loadDetails, child: const Text("Retry"))])) : SafeArea(
         child: NestedScrollView(
           headerSliverBuilder: (context, innerBoxIsScrolled) {
             return [

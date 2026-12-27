@@ -12,6 +12,7 @@ import '../../../widgets/app_loading.dart';
 import '../stock/add_stock_batch_screen.dart';
 import '../stock/batch_details_screen.dart';
 import 'product_form_screen.dart';
+import 'product_profit_screen.dart';
 
 /// Screen displaying complete details for a product catalog SKU,
 /// including its permanent UUID, price, and associated inventory batches.
@@ -222,6 +223,15 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                 ),
 
                 const SizedBox(height: AppSpacing.md),
+
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.insights_rounded),
+                  label: const Text('Production costs & gross profit'),
+                  onPressed: () => Navigator.push(context, MaterialPageRoute(
+                    builder: (_) => ProductProfitScreen(product: _currentProduct),
+                  )),
+                ),
+                const SizedBox(height: AppSpacing.sm),
 
                 // Receive Stock Batch Action Button
                 AppButton(

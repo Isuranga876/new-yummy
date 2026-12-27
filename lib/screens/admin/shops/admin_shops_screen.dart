@@ -28,7 +28,7 @@ class _AdminShopsScreenState extends State<AdminShopsScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<ShopProvider>().loadShops();
+      context.read<ShopProvider>().loadShops(activeOnly: false);
     });
   }
 
@@ -51,7 +51,7 @@ class _AdminShopsScreenState extends State<AdminShopsScreen> {
           IconButton(
             icon: const Icon(Icons.refresh_rounded),
             tooltip: 'Refresh',
-            onPressed: () => shopProvider.loadShops(),
+            onPressed: () => shopProvider.loadShops(activeOnly: false),
           ),
         ],
       ),
@@ -242,11 +242,11 @@ class _AdminShopsScreenState extends State<AdminShopsScreen> {
       return const AppLoading(message: 'Loading shop network...');
     }
 
-    if (provider.errorMessage != null && provider.shops.isEmpty) {
+    if (provider.errorMessage != null) {
       return AppErrorState(
         title: 'Failed to load shops',
         message: provider.errorMessage!,
-        onRetry: () => provider.loadShops(),
+        onRetry: () => provider.loadShops(activeOnly: false),
       );
     }
 
@@ -261,7 +261,7 @@ class _AdminShopsScreenState extends State<AdminShopsScreen> {
     }
 
     return RefreshIndicator(
-      onRefresh: () => provider.loadShops(),
+      onRefresh: () => provider.loadShops(activeOnly: false),
       color: AppColors.primary,
       child: ListView.separated(
         padding: const EdgeInsets.all(AppSpacing.md),

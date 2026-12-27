@@ -34,7 +34,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       context.read<ProductProvider>().loadProducts();
       context.read<StockProvider>().loadBatches();
-      context.read<ShopProvider>().loadShops();
+      context.read<ShopProvider>().loadShops(activeOnly: false);
     });
   }
 
@@ -42,7 +42,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     await Future.wait([
       context.read<ProductProvider>().loadProducts(),
       context.read<StockProvider>().loadBatches(),
-      context.read<ShopProvider>().loadShops(),
+      context.read<ShopProvider>().loadShops(activeOnly: false),
     ]);
   }
 
@@ -74,6 +74,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     final productProvider = context.watch<ProductProvider>();
     final stockProvider = context.watch<StockProvider>();
     final shopProvider = context.watch<ShopProvider>();
+    final shopStatus = shopProvider.errorMessage != null ? 'Load failed' : shopProvider.isLoading ? 'Loading' : null;
     final profile = authProvider.currentProfile;
 
     return Scaffold(
@@ -199,9 +200,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     Expanded(
                       child: SummaryCard(
                         title: 'Total Shops',
-                        value: '${shopProvider.shops.length}',
+                        value: shopStatus ?? '${shopProvider.shops.length}',
                         icon: Icons.storefront_rounded,
-                        subtitle: '${shopProvider.shopsWithDues.length} with Dues',
+                        subtitle: shopStatus ?? '${shopProvider.shopsWithDues.length} with Dues',
                         onTap: () {
                           Navigator.push(
                             context,
@@ -214,9 +215,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     Expanded(
                       child: SummaryCard(
                         title: 'Outstanding Dues',
-                        value: '${AppConstants.currency} ${shopProvider.totalOutstandingDues.toStringAsFixed(0)}',
+                        value: shopStatus ?? '${AppConstants.currency} ${shopProvider.totalOutstandingDues.toStringAsFixed(0)}',
                         icon: Icons.account_balance_wallet_rounded,
-                        subtitle: '${shopProvider.shopsWithDues.length} Debtor Shops',
+                        subtitle: shopStatus ?? '${shopProvider.shopsWithDues.length} Debtor Shops',
                         iconColor: AppColors.warning,
                         iconBackgroundColor: AppColors.warningLight,
                         onTap: () {
