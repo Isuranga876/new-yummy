@@ -101,8 +101,11 @@ async function run() {
   await deny(collect(1,id(9)),/denied/);
   await deny(balance,/denied/);
   console.log('PASS zero invoices, inactive shop admin access and disabled users');
-  if (process.argv.includes('--product-costs')) {
+  if (process.argv.includes('--product-costs') || process.argv.includes('--analytics')) {
     await require('./test_product_costs.cjs')({exec,value,check,deny,read,login,id,seller,admin,shop,product,sale,balance,collect});
+  }
+  if (process.argv.includes('--analytics')) {
+    await require('./test_analytics.cjs')({exec,value,deny,read,login,id,seller,admin,shop,product});
   }
   await db.close();
 }

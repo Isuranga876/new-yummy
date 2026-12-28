@@ -11,6 +11,7 @@ import '../../utils/app_spacing.dart';
 import '../../utils/app_text_styles.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/summary_card.dart';
+import 'analytics/analytics_screen.dart';
 import 'dues/admin_outstanding_dues_screen.dart';
 import 'products/products_screen.dart';
 import 'sales/admin_sales_history_screen.dart';
@@ -295,6 +296,19 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 ),
 
                 const SizedBox(height: AppSpacing.md),
+
+                if (authProvider.isAuthenticated && authProvider.isAdmin && profile?.isActive == true) ...[
+                  _buildActionCard(
+                    title: 'Sales & Profit Analytics',
+                    subtitle: 'Review sales, gross profit, cash and customer activity',
+                    icon: Icons.insights_rounded,
+                    color: AppColors.primary,
+                    onTap: () => Navigator.push(context, MaterialPageRoute(
+                      builder: (_) => const AnalyticsScreen(),
+                    )),
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                ],
 
                 // 2. Master Sales Ledger
                 _buildActionCard(
