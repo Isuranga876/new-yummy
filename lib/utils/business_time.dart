@@ -15,11 +15,14 @@ abstract final class BusinessTime {
 
   static tz.TZDateTime now() => local(DateTime.now());
 
+  static DateTime midnightUtc(int year, int month, int day) =>
+      tz.TZDateTime(_zone, year, month, day).toUtc();
+
   static ({DateTime start, DateTime end}) dayUtc(DateTime instant) {
     final d = local(instant);
     return (
-      start: tz.TZDateTime(_zone, d.year, d.month, d.day).toUtc(),
-      end: tz.TZDateTime(_zone, d.year, d.month, d.day + 1).toUtc(),
+      start: midnightUtc(d.year, d.month, d.day),
+      end: midnightUtc(d.year, d.month, d.day + 1),
     );
   }
 
